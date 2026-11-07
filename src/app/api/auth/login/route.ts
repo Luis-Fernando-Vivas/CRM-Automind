@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     console.error("[login] AUTH_SECRET no está definida o tiene menos de 16 caracteres");
     return NextResponse.json({ error: "El servidor no está configurado: falta AUTH_SECRET. Revisa /api/health" }, { status: 500 });
   }
-  if (!process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL && !process.env.SUPABASE_DATABASE_URL) {
     console.error("[login] DATABASE_URL no está definida");
     return NextResponse.json({ error: "El servidor no está configurado: falta DATABASE_URL. Revisa /api/health" }, { status: 500 });
   }

@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
  * URLs ni contraseñas.
  */
 export async function GET() {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL || process.env.SUPABASE_DATABASE_URL;
+  const via = process.env.DATABASE_URL ? "" : " vía SUPABASE_DATABASE_URL";
   const secret = process.env.AUTH_SECRET;
   const checks: Record<string, { ok: boolean; detalle: string }> = {
     AUTH_SECRET: secret && secret.length >= 16 ? { ok: true, detalle: "definida" } : { ok: false, detalle: secret ? "demasiado corta (mínimo 16 caracteres)" : "no definida" },
