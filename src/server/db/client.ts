@@ -16,14 +16,21 @@ if (!url) throw new Error("DATABASE_URL no está definida (copia .env.example a 
 // Reutiliza la conexión entre recargas en caliente de Next.js en desarrollo.
 const globalForDb = globalThis as unknown as { __pg?: postgres.Sql };
 
+const isTxPooler = /:6543\//.test(url);
+
 export const sql =
   globalForDb.__pg ??
   postgres(url, {
-    max: Number(process.env.DATABASE_POOL_SIZE ?? 10),
+    max: Number(process.env.DATABASE_POOL_SIZE || (isTxPooler ? 5 : 10)),
     idle_timeout: 30,
+    connect_timeout: 10,
     // El Transaction pooler de Supabase (puerto 6543) no admite sentencias preparadas:
     // se desactivan solas con ese puerto, o explícitamente con DATABASE_PREPARE=false
-    prepare: process.env.DATABASE_PREPARE ? process.env.DATABASE_PREPARE !== "false" : !/:6543\//.test(url),
+    prepare: process.env.DATABASE_PREPARE ? process.env.DATABASE_PREPARE !== "false" : !isTxPooler,
+    // Y tampoco tolera el pipelining (enviar una consulta mientras otra sigue en curso por
+    // la misma conexión): Supavisor deja la segunda colgada para siempre. Con 0, cada
+    // conexión espera a que termine su consulta antes de enviar la siguiente.
+    ...(isTxPooler ? { max_pipeline: 0 } : {}),
     onnotice: () => {},
   });
 

@@ -94,8 +94,22 @@ export interface FacetOption {
   color?: string;
 }
 
-/** Opciones de los filtros con conteos globales (se cachean en el cliente). */
-export async function getFacets() {
+let facetsCache: { at: number; data: Promise<FacetsData> } | null = null;
+const FACETS_TTL_MS = 60_000;
+
+/**
+ * Opciones de los filtros con conteos globales. Son 11 agregados sobre toda la tabla y
+ * cambian poco, así que se cachean 60 s por instancia (además de la caché del cliente).
+ */
+export function getFacets(): Promise<FacetsData> {
+  if (facetsCache && Date.now() - facetsCache.at < FACETS_TTL_MS) return facetsCache.data;
+  const data = loadFacets();
+  facetsCache = { at: Date.now(), data };
+  data.catch(() => { if (facetsCache?.data === data) facetsCache = null; });
+  return data;
+}
+
+async function loadFacets() {
   const [provincias, macros, categorias, tipos, idiomas, problemas, rastreadores, stages, users, tags, ciudades] = await Promise.all([
     sql<FacetOption[]>`SELECT provincia AS value, min(region) AS label, count(*)::int AS count FROM leads GROUP BY 1 ORDER BY 3 DESC`,
     sql<FacetOption[]>`SELECT macro_categoria AS value, macro_categoria AS label, count(*)::int AS count FROM leads GROUP BY 1 ORDER BY 3 DESC`,
@@ -126,7 +140,8 @@ export async function getFacets() {
     problemas, rastreadores, stage_id: stages, assigned_to: users, tags, ciudad: ciudades, noStageCount: noStage?.n ?? 0,
   };
 }
-export type Facets = Awaited<ReturnType<typeof getFacets>>;
+type FacetsData = Awaited<ReturnType<typeof loadFacets>>;
+export type Facets = FacetsData;
 
 export async function getLeadDetail(id: number) {
   const [lead] = await sql`
