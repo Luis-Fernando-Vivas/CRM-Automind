@@ -17,8 +17,9 @@ export const sql =
   postgres(url, {
     max: Number(process.env.DATABASE_POOL_SIZE ?? 10),
     idle_timeout: 30,
-    // El Transaction pooler de Supabase (puerto 6543) no admite sentencias preparadas
-    prepare: process.env.DATABASE_PREPARE !== "false",
+    // El Transaction pooler de Supabase (puerto 6543) no admite sentencias preparadas:
+    // se desactivan solas con ese puerto, o explícitamente con DATABASE_PREPARE=false
+    prepare: process.env.DATABASE_PREPARE ? process.env.DATABASE_PREPARE !== "false" : !/:6543\//.test(url),
     onnotice: () => {},
   });
 

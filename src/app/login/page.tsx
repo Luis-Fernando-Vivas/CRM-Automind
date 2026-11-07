@@ -24,7 +24,7 @@ function LoginForm() {
     const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string };
-      setError(body.error ?? "No se pudo iniciar sesión");
+      setError(body.error ?? `No se pudo iniciar sesión (error ${res.status} del servidor). Revisa /api/health`);
       setLoading(false);
       return;
     }
