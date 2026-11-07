@@ -34,10 +34,16 @@ async function main() {
     console.log("2/4 Usuarios");
     const email = process.env.SEED_ADMIN_EMAIL ?? "admin@automind.ca";
     const password = process.env.SEED_ADMIN_PASSWORD ?? "automind123";
+    // SEED_DEMO_USERS=false omite los usuarios de demo (contraseña conocida): úsalo en producción
+    const demoUsers = process.env.SEED_DEMO_USERS !== "false";
     const users = [
       { email, name: "Admin Automind", role: "admin", avatar_color: "#3f5fc4", password },
-      { email: "vendedor@automind.ca", name: "Vendedor Demo", role: "vendedor", avatar_color: "#3f6f6f", password: "automind123" },
-      { email: "lectura@automind.ca", name: "Solo Lectura", role: "lectura", avatar_color: "#64748b", password: "automind123" },
+      ...(demoUsers
+        ? [
+            { email: "vendedor@automind.ca", name: "Vendedor Demo", role: "vendedor", avatar_color: "#3f6f6f", password: "automind123" },
+            { email: "lectura@automind.ca", name: "Solo Lectura", role: "lectura", avatar_color: "#64748b", password: "automind123" },
+          ]
+        : []),
     ];
     for (const u of users) {
       const hash = await bcrypt.hash(u.password, 10);
