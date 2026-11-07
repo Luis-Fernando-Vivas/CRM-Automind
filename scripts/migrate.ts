@@ -8,8 +8,10 @@ import path from "node:path";
 import postgres from "postgres";
 
 async function main() {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.DIRECT_URL || process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL no definida");
+  // Muestra a qué base se conecta (sin la contraseña) para evitar sorpresas
+  console.log(`Base de datos: ${new URL(url).host}${process.env.DIRECT_URL ? " (DIRECT_URL)" : ""}`);
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
     await sql`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`;

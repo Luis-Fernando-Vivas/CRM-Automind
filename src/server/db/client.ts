@@ -2,7 +2,11 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "./schema";
 
-const url = process.env.DATABASE_URL;
+// Durante `next build` el módulo se evalúa al recolectar datos de las rutas, pero no se
+// ejecutan consultas. postgres() no conecta hasta la primera consulta, así que basta con
+// una URL de relleno en esa fase; en tiempo de ejecución sí exigimos la variable.
+const isBuild = process.env.NEXT_PHASE === "phase-production-build";
+const url = process.env.DATABASE_URL ?? (isBuild ? "postgres://build:build@localhost:5432/build" : undefined);
 if (!url) throw new Error("DATABASE_URL no está definida (copia .env.example a .env)");
 
 // Reutiliza la conexión entre recargas en caliente de Next.js en desarrollo.
@@ -13,7 +17,8 @@ export const sql =
   postgres(url, {
     max: Number(process.env.DATABASE_POOL_SIZE ?? 10),
     idle_timeout: 30,
-    prepare: true,
+    // El Transaction pooler de Supabase (puerto 6543) no admite sentencias preparadas
+    prepare: process.env.DATABASE_PREPARE !== "false",
     onnotice: () => {},
   });
 

@@ -8,7 +8,7 @@ import "dotenv/config";
 import postgres from "postgres";
 import { detectDuplicates, inferCities, recomputeScores } from "../src/server/import/postprocess";
 
-const sql = postgres(process.env.DATABASE_URL!, { max: 2, onnotice: () => {} });
+const sql = postgres((process.env.DIRECT_URL || process.env.DATABASE_URL)!, { max: 2, onnotice: () => {} });
 const t = performance.now();
 const cities = await inferCities(sql);
 const dups = await detectDuplicates(sql);

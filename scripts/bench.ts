@@ -10,7 +10,7 @@ import postgres from "postgres";
 import { computeLeadScore, type LeadType } from "../src/lib/scoring";
 import { getScoreWeights } from "../src/server/import/postprocess";
 
-const sql = postgres(process.env.DATABASE_URL!, { max: 4, onnotice: () => {} });
+const sql = postgres((process.env.DIRECT_URL || process.env.DATABASE_URL)!, { max: 4, onnotice: () => {} });
 
 async function scoreParity() {
   const weights = await getScoreWeights(sql);

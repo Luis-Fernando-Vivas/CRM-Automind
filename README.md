@@ -39,6 +39,19 @@ Usuarios creados por el seed:
 | Vendedor | `vendedor@automind.ca` | `automind123` |
 | Solo lectura | `lectura@automind.ca` | `automind123` |
 
+## Despliegue en Supabase + Vercel
+
+1. **Base de datos:** en Supabase, abre SQL Editor, pega [`supabase/schema.sql`](supabase/schema.sql), cambia la contraseña del administrador y ejecútalo. Crea tablas, índices, Row Level Security, etapas, pesos del score y el usuario admin.
+2. **Leads:** en tu `.env` local pon en `DIRECT_URL` la conexión de Supabase del puerto 5432 y ejecuta `npm run import`. Al terminar, vacía `DIRECT_URL` para que los scripts vuelvan al Docker local.
+3. **Vercel:** en Settings → Environment Variables configura:
+   - `DATABASE_URL`: el valor de `SUPABASE_DATABASE_URL` (Transaction pooler, puerto 6543);
+   - `DATABASE_PREPARE=false`;
+   - `DATABASE_POOL_SIZE=3`;
+   - `AUTH_SECRET`: un secreto nuevo.
+
+   No hacen falta `SEED_XLSX_PATH` ni `SEED_ADMIN_*`.
+4. **Importaciones grandes:** hazlas desde tu PC con `npm run import`. Vercel limita las subidas a unos 4,5 MB y no mantiene tareas en segundo plano.
+
 ## Variables de entorno
 
 | Variable | Descripción |
@@ -47,7 +60,10 @@ Usuarios creados por el seed:
 | `SEED_XLSX_PATH` | Ruta al Excel que importa `npm run db:seed` |
 | `AUTH_SECRET` | Secreto para firmar sesiones (`openssl rand -base64 32`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Credenciales del admin inicial |
-| `DATABASE_POOL_SIZE` | Opcional, conexiones del pool (por defecto 10) |
+| `DATABASE_POOL_SIZE` | Conexiones del pool (10 en local, 3 en Vercel) |
+| `DATABASE_PREPARE` | `false` con el Transaction pooler de Supabase; `true` en local |
+| `DIRECT_URL` | Si tiene valor, los scripts (migrate, seed, import, refresh, bench) se conectan a ella en vez de a `DATABASE_URL` |
+| `SUPABASE_DATABASE_URL` | Referencia: la URL del pooler que se copia como `DATABASE_URL` en Vercel |
 
 ## Scripts
 
