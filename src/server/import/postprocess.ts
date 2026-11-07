@@ -1,0 +1,173 @@
+/**
+ * Post-procesos en SQL tras cada importación. Todos son idempotentes.
+ */
+import type postgres from "postgres";
+import { buildScoreSql, DEFAULT_SCORE_WEIGHTS, scoreWeightsSchema, type ScoreWeights } from "@/lib/scoring";
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+/**
+ * Inferencia de ciudad para filas sin ciudad, aprendiendo de las filas que sí la tienen:
+ *  1. Por FSA urbano (segundo carácter ≠ "0"): ciudad modal del FSA si concentra ≥ 60 % y hay ≥ 3 muestras.
+ *  2. Por geolocalización: ciudad modal en la celda de ~5 km (0,05°) que contiene el punto, con ≥ 2 muestras.
+ *  3. Por geolocalización ampliada: ciudad modal en el vecindario 3×3 de celdas (~15 km).
+ * Los FSA rurales ("T0H", "V0N"…) abarcan muchos pueblos, por eso solo se infieren por coordenadas.
+ */
+export async function inferCities(sql: Sql): Promise<{ byPostal: number; byGeo: number; byGeoWide: number; remaining: number }> {
+  // Reinicia inferencias previas para recalcular con el modelo actualizado
+  await sql`UPDATE leads SET ciudad = NULL, ciudad_origen = NULL WHERE ciudad_origen IN ('postal', 'geo')`;
+
+  const byPostal = await sql`
+    WITH stats AS (
+      SELECT provincia, fsa, ciudad, count(*) AS n,
+             sum(count(*)) OVER (PARTITION BY provincia, fsa) AS total,
+             row_number() OVER (PARTITION BY provincia, fsa ORDER BY count(*) DESC, ciudad) AS rk
+      FROM leads
+      WHERE ciudad_origen = 'original' AND fsa IS NOT NULL AND substr(fsa, 2, 1) <> '0'
+      GROUP BY provincia, fsa, ciudad
+    ), best AS (
+      SELECT provincia, fsa, ciudad FROM stats WHERE rk = 1 AND total >= 3 AND n::float / total >= 0.6
+    )
+    UPDATE leads l SET ciudad = b.ciudad, ciudad_origen = 'postal'
+    FROM best b
+    WHERE l.ciudad IS NULL AND l.provincia = b.provincia AND l.fsa = b.fsa`;
+
+  const byGeo = await sql`
+    WITH cells AS (
+      SELECT provincia, floor(lat / 0.05)::int AS cy, floor(lon / 0.05)::int AS cx, ciudad, count(*) AS n,
+             row_number() OVER (PARTITION BY provincia, floor(lat / 0.05)::int, floor(lon / 0.05)::int ORDER BY count(*) DESC, ciudad) AS rk
+      FROM leads
+      WHERE ciudad_origen = 'original' AND lat IS NOT NULL
+      GROUP BY provincia, cy, cx, ciudad
+    )
+    UPDATE leads l SET ciudad = c.ciudad, ciudad_origen = 'geo'
+    FROM cells c
+    WHERE l.ciudad IS NULL AND l.lat IS NOT NULL AND c.rk = 1 AND c.n >= 2
+      AND l.provincia = c.provincia AND floor(l.lat / 0.05)::int = c.cy AND floor(l.lon / 0.05)::int = c.cx`;
+
+  const byGeoWide = await sql`
+    WITH base AS (
+      SELECT provincia, floor(lat / 0.05)::int AS cy, floor(lon / 0.05)::int AS cx, ciudad, count(*) AS n
+      FROM leads WHERE ciudad_origen = 'original' AND lat IS NOT NULL
+      GROUP BY provincia, cy, cx, ciudad
+    ), targets AS (
+      SELECT DISTINCT provincia, floor(lat / 0.05)::int AS cy, floor(lon / 0.05)::int AS cx
+      FROM leads WHERE ciudad IS NULL AND lat IS NOT NULL
+    ), ranked AS (
+      SELECT t.provincia, t.cy, t.cx, b.ciudad, sum(b.n) AS n,
+             row_number() OVER (PARTITION BY t.provincia, t.cy, t.cx ORDER BY sum(b.n) DESC, b.ciudad) AS rk
+      FROM targets t
+      JOIN base b ON b.provincia = t.provincia AND b.cy BETWEEN t.cy - 1 AND t.cy + 1 AND b.cx BETWEEN t.cx - 1 AND t.cx + 1
+      GROUP BY t.provincia, t.cy, t.cx, b.ciudad
+    )
+    UPDATE leads l SET ciudad = r.ciudad, ciudad_origen = 'geo'
+    FROM ranked r
+    WHERE l.ciudad IS NULL AND l.lat IS NOT NULL AND r.rk = 1 AND r.n >= 2
+      AND l.provincia = r.provincia AND floor(l.lat / 0.05)::int = r.cy AND floor(l.lon / 0.05)::int = r.cx`;
+
+  const [rem] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM leads WHERE ciudad IS NULL`;
+  return { byPostal: byPostal.count, byGeo: byGeo.count, byGeoWide: byGeoWide.count, remaining: rem?.n ?? 0 };
+}
+
+/** Grupos mayores que este tamaño se consideran cadenas/franquicias, no duplicados. */
+export const MAX_DUPLICATE_GROUP = 6;
+
+/**
+ * Detecta duplicados probables (mismo email, mismo teléfono, o mismo nombre+dirección normalizados).
+ * No borra nada: crea grupos en `duplicate_groups` y marca `leads.duplicate_group_id`.
+ * Respeta las decisiones previas (grupos "confirmado"/"descartado" conservan su estado).
+ */
+export interface DuplicateSummary {
+  groups: number;
+  leads: number;
+  byReason: Record<string, number>;
+  chainsSkipped: number;
+}
+
+export function detectDuplicates(db: postgres.Sql): Promise<DuplicateSummary> {
+  // La tabla temporal necesita una única conexión y transacción.
+  return db.begin((tx) => detectDuplicatesTx(tx)) as Promise<DuplicateSummary>;
+}
+
+async function detectDuplicatesTx(sql: postgres.TransactionSql): Promise<DuplicateSummary> {
+  await sql`
+    CREATE TEMP TABLE IF NOT EXISTS _dup_candidates (reason text, match_key text, lead_id int) ON COMMIT DROP`;
+  await sql`TRUNCATE _dup_candidates`;
+
+  await sql`
+    INSERT INTO _dup_candidates (reason, match_key, lead_id)
+    SELECT 'email', email, id FROM leads WHERE email IS NOT NULL
+    UNION ALL
+    SELECT 'telefono', telefono_e164, id FROM leads WHERE telefono_e164 IS NOT NULL
+    UNION ALL
+    SELECT 'nombre_direccion',
+           regexp_replace(lower(f_unaccent(nombre)), '[^a-z0-9]+', '', 'g') || '|' ||
+           regexp_replace(lower(f_unaccent(direccion)), '[^a-z0-9]+', '', 'g'),
+           id
+    FROM leads WHERE direccion IS NOT NULL AND length(direccion) > 3`;
+
+  const [chains] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM (
+      SELECT 1 FROM _dup_candidates GROUP BY reason, match_key HAVING count(*) > ${MAX_DUPLICATE_GROUP}
+    ) x`;
+
+  // Upsert de grupos válidos (2..MAX), conservando el estado de revisión existente
+  await sql`
+    INSERT INTO duplicate_groups (reason, match_key, size)
+    SELECT reason, match_key, count(*) FROM _dup_candidates
+    GROUP BY reason, match_key HAVING count(*) BETWEEN 2 AND ${MAX_DUPLICATE_GROUP}
+    ON CONFLICT (reason, match_key) DO UPDATE SET size = EXCLUDED.size`;
+
+  // Elimina grupos pendientes que ya no se cumplen
+  await sql`
+    DELETE FROM duplicate_groups g
+    WHERE g.status = 'pendiente' AND NOT EXISTS (
+      SELECT 1 FROM _dup_candidates c WHERE c.reason = g.reason AND c.match_key = g.match_key
+      GROUP BY c.reason, c.match_key HAVING count(*) BETWEEN 2 AND ${MAX_DUPLICATE_GROUP}
+    )`;
+
+  await sql`DELETE FROM lead_duplicates`;
+  await sql`
+    INSERT INTO lead_duplicates (group_id, lead_id)
+    SELECT g.id, c.lead_id FROM _dup_candidates c
+    JOIN duplicate_groups g ON g.reason = c.reason AND g.match_key = c.match_key
+    ON CONFLICT DO NOTHING`;
+
+  await sql`UPDATE leads SET duplicate_group_id = NULL, duplicate_status = NULL WHERE duplicate_group_id IS NOT NULL`;
+  await sql`
+    UPDATE leads l SET duplicate_group_id = x.group_id, duplicate_status = x.status
+    FROM (
+      SELECT DISTINCT ON (ld.lead_id) ld.lead_id, g.id AS group_id, g.status
+      FROM lead_duplicates ld JOIN duplicate_groups g ON g.id = ld.group_id
+      ORDER BY ld.lead_id, (g.status = 'pendiente') DESC, g.id
+    ) x
+    WHERE l.id = x.lead_id`;
+
+  const byReasonRows = await sql<{ reason: string; n: number }[]>`SELECT reason, count(*)::int AS n FROM duplicate_groups GROUP BY reason`;
+  const [totals] = await sql<{ groups: number; leads: number }[]>`
+    SELECT (SELECT count(*)::int FROM duplicate_groups) AS groups,
+           (SELECT count(*)::int FROM leads WHERE duplicate_group_id IS NOT NULL) AS leads`;
+
+  return {
+    groups: totals?.groups ?? 0,
+    leads: totals?.leads ?? 0,
+    byReason: Object.fromEntries(byReasonRows.map((r) => [r.reason, r.n])),
+    chainsSkipped: chains?.n ?? 0,
+  };
+}
+
+export async function getScoreWeights(sql: Sql): Promise<ScoreWeights> {
+  const [row] = await sql<{ value: unknown }[]>`SELECT value FROM settings WHERE key = 'score_weights'`;
+  const parsed = scoreWeightsSchema.safeParse(row?.value);
+  return parsed.success ? parsed.data : DEFAULT_SCORE_WEIGHTS;
+}
+
+/** Recalcula el lead score de toda la tabla (o solo de un run) con los pesos guardados en Ajustes. */
+export async function recomputeScores(sql: Sql, opts: { runId?: number; weights?: ScoreWeights } = {}): Promise<number> {
+  const weights = opts.weights ?? (await getScoreWeights(sql));
+  const expr = buildScoreSql(weights); // solo contiene números validados
+  const res = opts.runId
+    ? await sql.unsafe(`UPDATE leads SET score = ${expr} WHERE import_run_id = $1 AND score IS DISTINCT FROM ${expr}`, [opts.runId])
+    : await sql.unsafe(`UPDATE leads SET score = ${expr} WHERE score IS DISTINCT FROM ${expr}`);
+  return res.count;
+}
