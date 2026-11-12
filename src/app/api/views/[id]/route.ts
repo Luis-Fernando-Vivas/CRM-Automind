@@ -23,7 +23,7 @@ export const PATCH = handler(async (req: Request, ctx: Ctx) => {
     UPDATE saved_views SET
       name = coalesce(${p.name ?? null}, name),
       shared = coalesce(${p.shared ?? null}, shared),
-      state = coalesce(${p.state ? JSON.stringify(p.state) : null}::jsonb, state)
+      state = coalesce(${p.state ? JSON.stringify(p.state) : null}::text::jsonb, state)
     WHERE id = ${id}
     RETURNING id, name, shared, state, owner_id, updated_at`;
   return NextResponse.json(row);

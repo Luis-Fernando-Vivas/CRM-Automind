@@ -21,7 +21,7 @@ export const POST = handler(async (req: Request) => {
   const v = createSchema.parse(await req.json());
   const [row] = await sql`
     INSERT INTO saved_views (name, module, owner_id, shared, state)
-    VALUES (${v.name}, 'leads', ${user.id}, ${v.shared}, ${JSON.stringify(v.state)}::jsonb)
+    VALUES (${v.name}, 'leads', ${user.id}, ${v.shared}, ${JSON.stringify(v.state)}::text::jsonb)
     RETURNING id, name, shared, state, owner_id, updated_at`;
   return NextResponse.json({ ...row, owner_name: user.name }, { status: 201 });
 });

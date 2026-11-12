@@ -237,18 +237,19 @@ export async function computeLeadStats(sql: Sql, pais: string): Promise<LeadStat
     ) AS data`;
   const data = row!.data;
   await sql`
-    INSERT INTO lead_stats (pais, data, computed_at) VALUES (${pais}, ${JSON.stringify(data)}::jsonb, now())
+    INSERT INTO lead_stats (pais, data, computed_at) VALUES (${pais}, ${JSON.stringify(data)}::text::jsonb, now())
     ON CONFLICT (pais) DO UPDATE SET data = EXCLUDED.data, computed_at = EXCLUDED.computed_at`;
   return data;
 }
 
 /**
- * Agregados guardados si siguen al día; si faltan o el número de leads del país ya no coincide
- * (p. ej. altas manuales), se recalculan y se guardan. El recuento vivo es un count por índice.
+ * Agregados guardados; solo se calculan aquí si aún no existen para el país.
+ * No se comprueban contra un count(*) vivo: con la tabla fuera de caché ese recuento tardaba
+ * varios segundos y frenaba cada cambio de país. Quien modifica leads los mantiene al día:
+ * la importación y db:refresh los recalculan, y el alta manual lo hace en segundo plano.
  */
-export async function freshStats(sql: Sql, pais: string, stored: LeadStats | null, liveTotal: number): Promise<LeadStats> {
-  if (stored && stored.base.total === liveTotal) return stored;
-  return computeLeadStats(sql, pais);
+export async function freshStats(sql: Sql, pais: string, stored: LeadStats | null): Promise<LeadStats> {
+  return stored ?? computeLeadStats(sql, pais);
 }
 
 /** Recalcula los agregados de todos los países (al final de cada importación). */

@@ -37,7 +37,6 @@ const jsonList = (q: Frag, order: string) => sql`(SELECT coalesce(json_agg(t ORD
 
 interface Row {
   stats: LeadStats | null;
-  live_total: number;
   current: Metrics;
   previous: Metrics;
   pipeline_by_prov: { code: string; n: number }[];
@@ -142,7 +141,6 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
   const [row] = await sql<Row[]>`
     SELECT
       (SELECT data FROM lead_stats WHERE pais = ${pais}) AS stats,
-      (SELECT count(*)::int FROM leads WHERE pais = ${pais}) AS live_total,
       ${metrics(from, to)} AS current,
       ${metrics(prevFrom, from)} AS previous,
       ${jsonList(sql`SELECT provincia AS code, count(*)::int AS n FROM leads WHERE pais = ${pais} AND stage_id IS NOT NULL GROUP BY 1`, "code")} AS pipeline_by_prov,
@@ -155,7 +153,7 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
          FROM leads l JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'open'
          WHERE l.pais = ${pais} ${byAssigned}) AS pipeline`;
   const r = row!;
-  const stats = await freshStats(sql, pais, r.stats, r.live_total);
+  const stats = await freshStats(sql, pais, r.stats);
   const { current, previous, stages, funnel_rows: funnelRows } = r;
 
   // Embudo: etapas abiertas en orden + "Ganado" (todas las etapas de tipo ganada juntas)

@@ -130,7 +130,7 @@ export async function moveLead(input: z.infer<typeof moveSchema>, user: SessionU
     if (stageChanged) {
       await tx`
         INSERT INTO activities (lead_id, user_id, type, meta)
-        VALUES (${input.leadId}, ${user.id}, 'cambio_estado', ${JSON.stringify({ from: lead.stage_id, to: input.stageId, reason: input.lostReason ?? null })}::jsonb)`;
+        VALUES (${input.leadId}, ${user.id}, 'cambio_estado', ${JSON.stringify({ from: lead.stage_id, to: input.stageId, reason: input.lostReason ?? null })}::text::jsonb)`;
     }
     return { position, previous: { stageId: lead.stage_id, position: lead.board_position } };
   });
@@ -180,7 +180,7 @@ export async function deleteStage(id: number, moveTo: number | null, user: Sessi
     if (moved.length) {
       await tx`
         INSERT INTO activities (lead_id, user_id, type, meta)
-        SELECT id, ${user.id}, 'cambio_estado', ${JSON.stringify({ from: id, to: moveTo, reason: "Etapa eliminada" })}::jsonb
+        SELECT id, ${user.id}, 'cambio_estado', ${JSON.stringify({ from: id, to: moveTo, reason: "Etapa eliminada" })}::text::jsonb
         FROM unnest(${moved.map((r) => r.id as number)}::int[]) AS id`;
     }
     await tx`DELETE FROM pipeline_stages WHERE id = ${id}`;

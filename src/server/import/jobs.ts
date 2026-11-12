@@ -133,6 +133,6 @@ export async function getRunStatus(id: number) {
 
 export async function saveMapping(name: string, mapping: ColumnMapping) {
   await sql`
-    INSERT INTO import_mappings (name, mapping) VALUES (${name}, ${JSON.stringify(mapping)}::jsonb)
+    INSERT INTO import_mappings (name, mapping) VALUES (${name}, ${JSON.stringify(mapping)}::text::jsonb)
     ON CONFLICT (name) DO UPDATE SET mapping = EXCLUDED.mapping`;
 }

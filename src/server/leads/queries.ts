@@ -1,6 +1,6 @@
 import "server-only";
 import type { Pais } from "@/lib/country";
-import type { LeadsQuery, Selection, SortableColumn } from "@/lib/leads/filters";
+import { countActiveConditions, type LeadsQuery, type Selection, type SortableColumn } from "@/lib/leads/filters";
 import { freshStats, type LeadStats } from "@/server/import/postprocess";
 import { sql } from "@/server/db/client";
 import { buildWhere } from "./where";
@@ -72,12 +72,19 @@ export async function listLeads(q: LeadsQuery, pais: Pais) {
     ? sql`LEFT JOIN pipeline_stages s ON s.id = l.stage_id LEFT JOIN users u ON u.id = l.assigned_to`
     : sql``;
 
+  // Sin filtros ni búsqueda el total es el del país, ya precalculado en lead_stats: un count(*)
+  // sobre ~140.000 filas tarda segundos cuando la tabla no está en la caché de Postgres.
+  const unfiltered = !q.q.trim() && countActiveConditions(q.filter) === 0;
   const started = performance.now();
   const [rows, [count]] = await Promise.all([
     sql<LeadListRow[]>`SELECT ${LIST_COLUMNS} FROM leads l ${joins} ${where} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${q.offset}`,
     q.offset !== 0
       ? Promise.resolve([{ n: -1 }])
-      : sql<{ n: number }[]>`SELECT count(*)::int AS n FROM leads l ${where}`,
+      : unfiltered
+        ? sql<{ n: number }[]>`
+            SELECT coalesce((SELECT (data->'base'->>'total')::int FROM lead_stats WHERE pais = ${pais}),
+                            (SELECT count(*)::int FROM leads WHERE pais = ${pais})) AS n`
+        : sql<{ n: number }[]>`SELECT count(*)::int AS n FROM leads l ${where}`,
   ]);
   return { rows, total: count?.n ?? 0, ms: Math.round(performance.now() - started) };
 }
@@ -130,7 +137,6 @@ async function loadFacets(pais: Pais) {
       users: (FacetOption & { color: string; role: string })[];
       tags: (FacetOption & { color: string })[];
       in_pipeline: number;
-      live_total: number;
     }[]
   >`
     SELECT
@@ -147,9 +153,8 @@ async function loadFacets(pais: Pais) {
         SELECT t.id::text AS value, t.name AS label, t.color,
                (SELECT count(*)::int FROM lead_tags lt JOIN leads l ON l.id = lt.lead_id AND l.pais = ${pais} WHERE lt.tag_id = t.id) AS count
         FROM tags t`, "label")} AS tags,
-      (SELECT count(*)::int FROM leads WHERE pais = ${pais} AND stage_id IS NOT NULL) AS in_pipeline,
-      (SELECT count(*)::int FROM leads WHERE pais = ${pais}) AS live_total`;
-  const stats = await freshStats(sql, pais, row!.stats, row!.live_total);
+      (SELECT count(*)::int FROM leads WHERE pais = ${pais} AND stage_id IS NOT NULL) AS in_pipeline`;
+  const stats = await freshStats(sql, pais, row!.stats);
   return {
     provincia: stats.provincia,
     macro_categoria: stats.macro_categoria,

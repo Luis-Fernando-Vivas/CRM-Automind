@@ -88,7 +88,7 @@ export async function runImport(sql: postgres.Sql, opts: ImportOptions): Promise
 
   const [run] = await sql<{ id: number }[]>`
     INSERT INTO import_runs (file_name, started_by, mapping)
-    VALUES (${fileName}, ${opts.userId ?? null}, ${opts.mapping ? JSON.stringify(opts.mapping) : null}::jsonb)
+    VALUES (${fileName}, ${opts.userId ?? null}, ${opts.mapping ? JSON.stringify(opts.mapping) : null}::text::jsonb)
     RETURNING id`;
   if (!run) throw new Error("No se pudo crear el registro de importación");
   const runId = run.id;
@@ -311,7 +311,7 @@ export async function runImport(sql: postgres.Sql, opts: ImportOptions): Promise
     await sql`
       UPDATE import_runs SET status = 'completed', finished_at = now(), total_rows = ${progress.processed},
         inserted = ${progress.inserted}, updated = ${progress.updated}, failed = ${progress.failed},
-        mapping = ${JSON.stringify(mapping)}::jsonb, report = ${JSON.stringify(report)}::jsonb
+        mapping = ${JSON.stringify(mapping)}::text::jsonb, report = ${JSON.stringify(report)}::text::jsonb
       WHERE id = ${runId}`;
     await sql`ANALYZE leads`;
 
@@ -321,7 +321,7 @@ export async function runImport(sql: postgres.Sql, opts: ImportOptions): Promise
   } catch (err) {
     await sql`
       UPDATE import_runs SET status = 'failed', finished_at = now(),
-        report = ${JSON.stringify({ error: err instanceof Error ? err.message : String(err) })}::jsonb
+        report = ${JSON.stringify({ error: err instanceof Error ? err.message : String(err) })}::text::jsonb
       WHERE id = ${runId}`;
     throw err;
   }

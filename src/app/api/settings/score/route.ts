@@ -13,7 +13,7 @@ export const PUT = handler(async (req: Request) => {
   await requireUser(ADMINS);
   const weights = scoreWeightsSchema.parse(await req.json());
   await sql`
-    INSERT INTO settings (key, value, updated_at) VALUES ('score_weights', ${JSON.stringify(weights)}::jsonb, now())
+    INSERT INTO settings (key, value, updated_at) VALUES ('score_weights', ${JSON.stringify(weights)}::text::jsonb, now())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
   const started = performance.now();
   const updated = await recomputeScores(sql, { weights });

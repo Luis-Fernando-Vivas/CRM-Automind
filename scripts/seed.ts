@@ -61,10 +61,10 @@ async function main() {
       }
     }
     await sql`
-      INSERT INTO settings (key, value) VALUES ('score_weights', ${JSON.stringify(DEFAULT_SCORE_WEIGHTS)}::jsonb)
+      INSERT INTO settings (key, value) VALUES ('score_weights', ${JSON.stringify(DEFAULT_SCORE_WEIGHTS)}::text::jsonb)
       ON CONFLICT (key) DO NOTHING`;
     await sql`
-      INSERT INTO settings (key, value) VALUES ('lost_reasons', ${JSON.stringify(["Precio", "Ya tiene proveedor", "No responde", "No ve el riesgo", "Momento inadecuado", "Otro"])}::jsonb)
+      INSERT INTO settings (key, value) VALUES ('lost_reasons', ${JSON.stringify(["Precio", "Ya tiene proveedor", "No responde", "No ve el riesgo", "Momento inadecuado", "Otro"])}::text::jsonb)
       ON CONFLICT (key) DO NOTHING`;
   } finally {
     await sql.end();

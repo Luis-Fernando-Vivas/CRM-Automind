@@ -47,7 +47,7 @@ export async function runBulkAction(input: BulkAction, user: SessionUser, pais: 
       const res = await tx`UPDATE leads SET assigned_to = ${a.userId} WHERE id = ANY(${ids}::int[]) AND assigned_to IS DISTINCT FROM ${a.userId}`;
       await tx`
         INSERT INTO activities (lead_id, user_id, type, body, meta)
-        SELECT id, ${user.id}, 'asignacion', NULL, ${JSON.stringify({ assigned_to: a.userId, bulk: true })}::jsonb
+        SELECT id, ${user.id}, 'asignacion', NULL, ${JSON.stringify({ assigned_to: a.userId, bulk: true })}::text::jsonb
         FROM unnest(${ids}::int[]) AS id`;
       return { affected: res.count, skipped: ids.length - res.count, undo: before ? { kind: "restore", rows: before } : null };
     }
@@ -75,7 +75,7 @@ export async function runBulkAction(input: BulkAction, user: SessionUser, pais: 
       if (changed.length) {
         await tx`
           INSERT INTO activities (lead_id, user_id, type, meta)
-          SELECT id, ${user.id}, 'cambio_estado', ${JSON.stringify({ to: stageId, bulk: true })}::jsonb
+          SELECT id, ${user.id}, 'cambio_estado', ${JSON.stringify({ to: stageId, bulk: true })}::text::jsonb
           FROM unnest(${changed}::int[]) AS id`;
       }
       return { affected: changed.length, skipped: ids.length - changed.length, undo: before ? { kind: "restore", rows: before } : null };
@@ -182,10 +182,10 @@ export async function patchLead(id: number, patch: z.infer<typeof leadPatchSchem
       if (tag_ids.length) await tx`INSERT INTO lead_tags (lead_id, tag_id) SELECT ${id}, t FROM unnest(${tag_ids}::int[]) t ON CONFLICT DO NOTHING`;
     }
     if (fields.stage_id !== undefined && fields.stage_id !== prev.stage_id) {
-      await tx`INSERT INTO activities (lead_id, user_id, type, meta) VALUES (${id}, ${user.id}, 'cambio_estado', ${JSON.stringify({ from: prev.stage_id, to: fields.stage_id, reason: fields.lost_reason ?? null })}::jsonb)`;
+      await tx`INSERT INTO activities (lead_id, user_id, type, meta) VALUES (${id}, ${user.id}, 'cambio_estado', ${JSON.stringify({ from: prev.stage_id, to: fields.stage_id, reason: fields.lost_reason ?? null })}::text::jsonb)`;
     }
     if (fields.assigned_to !== undefined && fields.assigned_to !== prev.assigned_to) {
-      await tx`INSERT INTO activities (lead_id, user_id, type, meta) VALUES (${id}, ${user.id}, 'asignacion', ${JSON.stringify({ from: prev.assigned_to, to: fields.assigned_to })}::jsonb)`;
+      await tx`INSERT INTO activities (lead_id, user_id, type, meta) VALUES (${id}, ${user.id}, 'asignacion', ${JSON.stringify({ from: prev.assigned_to, to: fields.assigned_to })}::text::jsonb)`;
     }
     if (fields.do_not_contact !== undefined && fields.do_not_contact !== prev.do_not_contact) {
       await tx`INSERT INTO activities (lead_id, user_id, type, body) VALUES (${id}, ${user.id}, 'sistema', ${fields.do_not_contact ? "Marcado como «No contactar» (CASL)" : "Se retira «No contactar»"})`;
