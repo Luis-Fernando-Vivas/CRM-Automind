@@ -8,7 +8,10 @@ import "dotenv/config";
 import postgres from "postgres";
 import { detectDuplicates, inferCities, recomputeScores } from "../src/server/import/postprocess";
 
-const sql = postgres((process.env.DIRECT_URL || process.env.DATABASE_URL)!, { max: 2, onnotice: () => {} });
+// Una sola conexión para que el SET aplique a todo: Supabase corta las sentencias largas
+// (statement_timeout) y estos post-procesos recorren la tabla entera.
+const sql = postgres((process.env.DIRECT_URL || process.env.DATABASE_URL)!, { max: 1, onnotice: () => {} });
+await sql`SET statement_timeout = 0`;
 const t = performance.now();
 const cities = await inferCities(sql);
 const dups = await detectDuplicates(sql);

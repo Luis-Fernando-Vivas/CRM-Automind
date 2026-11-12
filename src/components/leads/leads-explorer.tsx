@@ -9,7 +9,7 @@ import {
   useReactTable,
   type VisibilityState,
 } from "@tanstack/react-table";
-import { Download, Map as MapIcon, Rows3 } from "lucide-react";
+import { Download, Map as MapIcon, Plus, Rows3 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCountry } from "@/components/app/country-context";
@@ -26,6 +26,7 @@ import { AddFilterButton, FilterChips, SearchBox } from "./filter-bar";
 import { LeadDrawer } from "./lead-drawer";
 import { LeadsMap } from "./leads-map";
 import { type Density, LeadsTable } from "./leads-table";
+import { NewLeadDialog } from "./new-lead-dialog";
 import { useDebounced, useFacets, useLeads } from "./use-leads";
 import { ColumnsMenu, DensityMenu, type SavedView, SavedViews } from "./view-controls";
 
@@ -68,6 +69,7 @@ export function LeadsExplorer({ defaultView = "table", title = "Leads" }: { defa
   const [sorting, setSorting] = useState<SortingState>(DEFAULT_SORT);
   const [lastAddedId, setLastAddedId] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<SavedView | null>(null);
+  const [creating, setCreating] = useState(false);
   const debouncedQ = useDebounced(q, 160);
 
   // Filtros compartidos entre Leads y Mapa durante la sesión; ?provincia=XX tiene prioridad (enlaces del dashboard)
@@ -257,11 +259,14 @@ export function LeadsExplorer({ defaultView = "table", title = "Leads" }: { defa
         document.getElementById("leads-search")?.focus();
       } else if (e.key === "Escape" && openId == null && selCount > 0) {
         setSel(EMPTY_SEL);
+      } else if (e.key.toLowerCase() === "n" && canEdit && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("[role=dialog][data-state=open]")) {
+        e.preventDefault();
+        setCreating(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openId, selCount]);
+  }, [openId, selCount, canEdit]);
 
   const activeFilters = countActiveConditions(filter);
   const hasFilters = activeFilters > 0 || q.trim().length > 0;
@@ -315,6 +320,12 @@ export function LeadsExplorer({ defaultView = "table", title = "Leads" }: { defa
                 <DropdownMenuItem onSelect={() => downloadExport(allSelection, "csv")}>Exportar {nf.format(total)} a CSV</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {canEdit && (
+              <Button size="sm" variant="primary" onClick={() => setCreating(true)} title="Nuevo lead (N)">
+                <Plus />
+                <span className="hidden sm:inline">Nuevo lead</span>
+              </Button>
+            )}
           </div>
         </div>
         {filter.conditions.length > 0 && (
@@ -368,6 +379,7 @@ export function LeadsExplorer({ defaultView = "table", title = "Leads" }: { defa
       />}
 
       <LeadDrawer leadId={openId} onClose={() => setOpenId(null)} onNavigate={navigate} />
+      {canEdit && <NewLeadDialog open={creating} onOpenChange={setCreating} onCreated={setOpenId} />}
     </div>
   );
 }

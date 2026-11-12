@@ -108,6 +108,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
     group: "Leads",
     items: [
       { keys: ["/"], label: "Buscar" },
+      { keys: ["N"], label: "Nuevo lead" },
       { keys: ["↑", "↓"], label: "Moverse por las filas (también J, K)" },
       { keys: ["Enter"], label: "Abrir la ficha del lead" },
       { keys: ["X"], label: "Seleccionar la fila (Mayús para un rango)" },
