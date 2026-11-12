@@ -14,7 +14,7 @@ import { Input, Skeleton } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { BoardTable } from "./board-table";
 import { FollowUpCalendar } from "./calendar";
-import { cad, dueState } from "./follow-up";
+import { dueState, useMoneyFormat } from "./follow-up";
 import { Kanban, type DropResult } from "./kanban";
 import { StageEditor } from "./stage-editor";
 import { TodayInbox } from "./today-inbox";
@@ -36,6 +36,7 @@ const ASSIGNED: { id: BoardFilters["assigned"]; label: string }[] = [
 
 export function SeguimientoView() {
   const canEdit = useCanEdit();
+  const cad = useMoneyFormat();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();

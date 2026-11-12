@@ -19,7 +19,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import { cad } from "./follow-up";
+import { useMoneyFormat } from "./follow-up";
 import { LeadCard, type UserMini } from "./lead-card";
 import type { BoardLead, BoardStage } from "./use-board";
 
@@ -81,6 +81,7 @@ function Column({
   onOpen: (id: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: colId(stage.id) });
+  const cad = useMoneyFormat();
   const leads = ids.map((id) => leadsById.get(id)).filter((l): l is BoardLead => !!l);
   const total = leads.reduce((sum, l) => sum + (l.deal_value ? Number(l.deal_value) : 0), 0);
 

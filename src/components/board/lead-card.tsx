@@ -5,7 +5,7 @@ import { forwardRef, type HTMLAttributes, memo } from "react";
 import { ScoreBadge } from "@/components/leads/cells";
 import { Avatar, Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
-import { cad, daysSinceContact, dueState, formatDue, PRIORITIES } from "./follow-up";
+import { daysSinceContact, useMoneyFormat, dueState, formatDue, PRIORITIES } from "./follow-up";
 import { QuickLog } from "./quick-log";
 import type { BoardLead } from "./use-board";
 
@@ -27,6 +27,7 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
 /** Tarjeta del tablero: nombre, lugar, categoría, score, responsable, días sin contacto y próximo seguimiento. */
 export const LeadCard = memo(
   forwardRef<HTMLDivElement, Props>(function LeadCard({ lead, user, dragging, overlay, canEdit, onOpen, className, style, ...rest }, ref) {
+    const cad = useMoneyFormat();
     const due = dueState(lead.next_follow_up_at);
     const since = daysSinceContact(lead.last_contact_at);
     const priority = PRIORITIES.find((p) => p.value === lead.priority);

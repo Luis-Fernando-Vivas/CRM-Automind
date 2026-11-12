@@ -23,7 +23,10 @@ const PHASE_LABEL: Record<string, string> = {
 export async function importFile(file: string, batchSize = 1000) {
   const url = process.env.DIRECT_URL || process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL no definida");
-  const sql = postgres(url, { max: 4, onnotice: () => {} });
+  // Una sola conexión para que el SET aplique a todo: Supabase corta las sentencias largas
+  // (statement_timeout) y los post-procesos recorren la tabla entera.
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  await sql`SET statement_timeout = 0`;
 
   const bar = new cliProgress.SingleBar(
     { format: " {phase} |{bar}| {percentage}% · {value}/{total} filas · {inserted} nuevas · {updated} act. · {failed} err. · {warnings} avisos", hideCursor: true },

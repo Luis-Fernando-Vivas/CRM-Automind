@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronsLeft, Keyboard, KanbanSquare, LayoutDashboard, LogOut, Map, Menu, Search, Settings, Upload, Users, X } from "lucide-react";
 import Link from "next/link";
@@ -14,7 +15,7 @@ import { useHydrated } from "./client-only";
 import { useT } from "@/lib/i18n/provider";
 import type { MessageKey } from "@/lib/i18n/messages";
 import { motionEnter, motionMenu } from "@/lib/motion";
-import { cn } from "@/lib/utils";
+import { api, cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { useSession } from "./session-context";
 import { ThemeToggle } from "./theme-toggle";
@@ -41,6 +42,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     } catch {}
   }, []);
   useEffect(() => setMobileOpen(false), [pathname]);
+
+  // Precarga en segundo plano lo que necesita el explorador de Leads (opciones de los filtros),
+  // para que al abrirlo no haya que esperarlo. Usa la misma clave y vida que useFacets().
+  const qc = useQueryClient();
+  useEffect(() => {
+    const run = () => qc.prefetchQuery({ queryKey: ["facets"], queryFn: () => api("/api/leads/facets"), staleTime: 5 * 60_000 });
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(run);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(run, 1500);
+    return () => window.clearTimeout(t);
+  }, [qc]);
 
   const toggle = () =>
     setCollapsed((c) => {

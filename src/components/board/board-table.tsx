@@ -7,7 +7,7 @@ import { OptionList } from "@/components/leads/option-list";
 import { Avatar, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
 import { NONE } from "@/lib/leads/filters";
 import { cn, relativeTime } from "@/lib/utils";
-import { cad, CHANNELS, dueState, formatDue, PRIORITIES } from "./follow-up";
+import { CHANNELS, useMoneyFormat, dueState, formatDue, PRIORITIES } from "./follow-up";
 import type { UserMini } from "./lead-card";
 import type { BoardLead, BoardStage } from "./use-board";
 
@@ -73,6 +73,7 @@ export function BoardTable({
   onStageChange: (lead: BoardLead, stageId: number) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
+  const cad = useMoneyFormat();
   const usersById = new Map(users.map((u) => [u.id, u]));
   const toggle = (id: number) =>
     setCollapsed((s) => {
@@ -214,6 +215,7 @@ function toDateInput(iso: string): string {
 
 function ValueCell({ value, disabled, label, onCommit }: { value: string | null; disabled: boolean; label: string; onCommit: (v: number | null) => void }) {
   const [editing, setEditing] = useState(false);
+  const cad = useMoneyFormat();
   if (editing && !disabled) {
     return (
       <div role="cell" className="flex">

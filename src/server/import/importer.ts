@@ -10,7 +10,7 @@
  */
 import type postgres from "postgres";
 import { applyMapping, autoDetectMapping, type ColumnMapping, KNOWN_REGION_NAMES } from "./mapping";
-import { detectDuplicates, type DuplicateSummary, inferCities, recomputeScores } from "./postprocess";
+import { detectDuplicates, type DuplicateSummary, inferCities, recomputeScores, refreshLeadStats } from "./postprocess";
 import { inspectWorkbook, readSource, readSummary, type SummaryRow } from "./readers";
 import { LEAD_ROW_COLUMNS, type LeadRow, type RowIssue, transformRow } from "./transform";
 
@@ -207,6 +207,8 @@ export async function runImport(sql: postgres.Sql, opts: ImportOptions): Promise
     progress.phase = "scores";
     emit();
     const scoresUpdated = await recomputeScores(sql, { runId });
+    // Opciones de filtros y totales del dashboard (la app los lee precalculados)
+    await refreshLeadStats(sql);
 
     // --- Validación -------------------------------------------------------------
     progress.phase = "report";

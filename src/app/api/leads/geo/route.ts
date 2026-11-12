@@ -31,19 +31,20 @@ export const POST = handler(async (req: Request) => {
   const where = buildWhere(sql, await getPais(), filter, q, [sql`l.lat IS NOT NULL`, inBox]);
   const started = performance.now();
 
-  const [{ total } = { total: 0 }] = await sql<{ total: number }[]>`SELECT count(*)::int AS total FROM leads l ${where}`;
-
-  if (zoom >= POINT_ZOOM || total <= 600) {
-    const rows = await sql<{ id: number; lat: number; lon: number; score: number; nombre: string }[]>`
-      SELECT l.id, l.lat, l.lon, l.score, l.nombre FROM leads l ${where} ORDER BY l.score DESC LIMIT 3000`;
+  const points = async () => {
+    // El total viene en la misma consulta (ventana) para no pagar otra ida y vuelta
+    const rows = await sql<{ id: number; lat: number; lon: number; score: number; nombre: string; total: number }[]>`
+      SELECT l.id, l.lat, l.lon, l.score, l.nombre, count(*) OVER ()::int AS total
+      FROM leads l ${where} ORDER BY l.score DESC LIMIT 3000`;
     return NextResponse.json({
       mode: "points",
-      total,
+      total: rows[0]?.total ?? 0,
       ms: Math.round(performance.now() - started),
       // Tuplas compactas: [id, lon, lat, score, nombre]
       points: rows.map((r) => [r.id, +r.lon.toFixed(5), +r.lat.toFixed(5), r.score, r.nombre]),
     });
-  }
+  };
+  if (zoom >= POINT_ZOOM) return points();
 
   // Celda ~ 1/16 del ancho de pantalla a ese zoom
   const cell = 360 / 2 ** zoom / 4;
@@ -52,6 +53,9 @@ export const POST = handler(async (req: Request) => {
            CASE WHEN count(*) = 1 THEN min(l.id) END AS id
     FROM leads l ${where}
     GROUP BY floor(l.lat / ${cell}), floor(l.lon / ${cell})`;
+  const total = rows.reduce((n, r) => n + r.count, 0);
+  // Pocos resultados: mejor puntos individuales que clústeres
+  if (total <= 600) return points();
   return NextResponse.json({
     mode: "clusters",
     total,

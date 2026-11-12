@@ -171,3 +171,87 @@ export async function recomputeScores(sql: Sql, opts: { runId?: number; weights?
     : await sql.unsafe(`UPDATE leads SET score = ${expr} WHERE score IS DISTINCT FROM ${expr}`);
   return res.count;
 }
+
+// ------------------------------------------------------------------------------------------
+// Agregados precalculados por país (tabla lead_stats)
+// ------------------------------------------------------------------------------------------
+
+export interface StatOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export interface LeadStats {
+  /** Por provincia/departamento; fallo y contactables alimentan el mapa del dashboard. */
+  provincia: (StatOption & { fallo: number; contactables: number })[];
+  macro_categoria: StatOption[];
+  categoria_valor: (StatOption & { macro: string })[];
+  tipo_lead: StatOption[];
+  idioma_web: StatOption[];
+  problemas: StatOption[];
+  rastreadores: StatOption[];
+  ciudad: (StatOption & { provincia: string })[];
+  base: { total: number; con_email: number; con_telefono: number; fallo: number };
+}
+
+const COUNTRIES = ["CA", "CO"] as const;
+
+/** Lista JSON ordenada a partir de una subconsulta (una sola ida y vuelta para todo). */
+const agg = (sql: Sql, q: postgres.PendingQuery<postgres.Row[]>, order = "count DESC, value") =>
+  sql`(SELECT coalesce(json_agg(t ORDER BY ${sql.unsafe(order)}), '[]'::json) FROM (${q}) t)`;
+
+/** Recorre los leads de un país y calcula todos los agregados que solo cambian al importar. */
+export async function computeLeadStats(sql: Sql, pais: string): Promise<LeadStats> {
+  const [row] = await sql<{ data: LeadStats }[]>`
+    SELECT json_build_object(
+      'provincia', ${agg(sql, sql`
+        SELECT provincia AS value, min(region) AS label, count(*)::int AS count,
+               count(*) FILTER (WHERE tipo_lead = 'fallo_privacidad')::int AS fallo,
+               count(*) FILTER (WHERE has_email OR has_phone)::int AS contactables
+        FROM leads WHERE pais = ${pais} GROUP BY 1`)},
+      'macro_categoria', ${agg(sql, sql`
+        SELECT macro_categoria AS value, macro_categoria AS label, count(*)::int AS count FROM leads WHERE pais = ${pais} GROUP BY 1`)},
+      'categoria_valor', ${agg(sql, sql`
+        SELECT categoria_valor AS value, min(categoria_label) AS label, min(macro_categoria) AS macro, count(*)::int AS count
+        FROM leads WHERE pais = ${pais} AND categoria_valor IS NOT NULL GROUP BY 1 HAVING count(*) >= 3`)},
+      'tipo_lead', ${agg(sql, sql`
+        SELECT tipo_lead::text AS value, tipo_lead::text AS label, count(*)::int AS count FROM leads WHERE pais = ${pais} GROUP BY 1`)},
+      'idioma_web', ${agg(sql, sql`
+        SELECT coalesce(idioma_web, '__none__') AS value, coalesce(idioma_web, '__none__') AS label, count(*)::int AS count
+        FROM leads WHERE pais = ${pais} GROUP BY 1`)},
+      'problemas', ${agg(sql, sql`
+        SELECT p AS value, p AS label, count(*)::int AS count FROM leads, unnest(problemas) p WHERE pais = ${pais} GROUP BY 1`)},
+      'rastreadores', ${agg(sql, sql`
+        SELECT r AS value, r AS label, count(*)::int AS count FROM leads, unnest(rastreadores) r WHERE pais = ${pais} GROUP BY 1`)},
+      'ciudad', ${agg(sql, sql`
+        SELECT ciudad AS value, ciudad AS label, min(provincia) AS provincia, count(*)::int AS count
+        FROM leads WHERE pais = ${pais} AND ciudad IS NOT NULL GROUP BY 1 HAVING count(*) >= 5 ORDER BY 4 DESC LIMIT 1500`)},
+      'base', (
+        SELECT json_build_object(
+          'total', count(*)::int,
+          'con_email', count(*) FILTER (WHERE has_email)::int,
+          'con_telefono', count(*) FILTER (WHERE has_phone)::int,
+          'fallo', count(*) FILTER (WHERE tipo_lead = 'fallo_privacidad')::int)
+        FROM leads WHERE pais = ${pais})
+    ) AS data`;
+  const data = row!.data;
+  await sql`
+    INSERT INTO lead_stats (pais, data, computed_at) VALUES (${pais}, ${JSON.stringify(data)}::jsonb, now())
+    ON CONFLICT (pais) DO UPDATE SET data = EXCLUDED.data, computed_at = EXCLUDED.computed_at`;
+  return data;
+}
+
+/**
+ * Agregados guardados si siguen al día; si faltan o el número de leads del país ya no coincide
+ * (p. ej. altas manuales), se recalculan y se guardan. El recuento vivo es un count por índice.
+ */
+export async function freshStats(sql: Sql, pais: string, stored: LeadStats | null, liveTotal: number): Promise<LeadStats> {
+  if (stored && stored.base.total === liveTotal) return stored;
+  return computeLeadStats(sql, pais);
+}
+
+/** Recalcula los agregados de todos los países (al final de cada importación). */
+export async function refreshLeadStats(sql: Sql): Promise<void> {
+  for (const pais of COUNTRIES) await computeLeadStats(sql, pais);
+}

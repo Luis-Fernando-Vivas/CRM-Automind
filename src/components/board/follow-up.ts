@@ -1,4 +1,7 @@
 /** Utilidades de fechas de seguimiento (en la zona horaria del navegador). */
+import { useMemo } from "react";
+import { useCountry } from "@/components/app/country-context";
+import { COUNTRY_META } from "@/lib/country";
 
 export function startOfDay(d = new Date()): Date {
   const x = new Date(d);
@@ -52,7 +55,14 @@ export function followUpIn(n: number): string {
   return d.toISOString();
 }
 
-export const cad = new Intl.NumberFormat("es-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
+/** Formato de moneda del país activo (CAD en Canadá, COP en Colombia). */
+export function useMoneyFormat(): Intl.NumberFormat {
+  const { pais } = useCountry();
+  return useMemo(() => {
+    const m = COUNTRY_META[pais];
+    return new Intl.NumberFormat(m.currencyLocale, { style: "currency", currency: m.currency, maximumFractionDigits: 0 });
+  }, [pais]);
+}
 
 export const CHANNELS: { value: string; label: string }[] = [
   { value: "email", label: "Email" },
