@@ -18,23 +18,44 @@ const globalForDb = globalThis as unknown as { __pg?: postgres.Sql };
 
 const isTxPooler = /:6543\//.test(url);
 
-export const sql =
-  globalForDb.__pg ??
-  postgres(url, {
+function createClient(url: string): postgres.Sql {
+  const client = postgres(url, {
     max: Number(process.env.DATABASE_POOL_SIZE || (isTxPooler ? 5 : 10)),
     idle_timeout: 30,
     connect_timeout: 10,
     // El Transaction pooler de Supabase (puerto 6543) no admite sentencias preparadas:
     // se desactivan solas con ese puerto, o explícitamente con DATABASE_PREPARE=false
     prepare: process.env.DATABASE_PREPARE ? process.env.DATABASE_PREPARE !== "false" : !isTxPooler,
-    // Y tampoco tolera el pipelining (enviar una consulta mientras otra sigue en curso por
-    // la misma conexión): Supavisor deja la segunda colgada para siempre. Se limita a 1.
-    // OJO: NO usar 0. postgres.js solo asigna la conexión de sql.begin() cuando
-    // `sent.length < max_pipeline`; con 0 eso nunca se cumple y TODA transacción falla
-    // con un TypeError (las escrituras devolvían "Error interno").
-    ...(isTxPooler ? { max_pipeline: 1 } : {}),
+    // Tampoco tolera el pipelining (enviar una consulta mientras otra sigue en curso por la
+    // misma conexión): Supavisor deja la segunda colgada para siempre. OJO: max_pipeline 1
+    // NO basta (aún deja una consulta adelantada y se cuelga); hace falta 0.
+    ...(isTxPooler ? { max_pipeline: 0 } : {}),
     onnotice: () => {},
   });
+  if (isTxPooler) {
+    // Con max_pipeline 0, el sql.begin() de postgres.js nunca recibe su conexión (solo la
+    // asigna cuando `sent.length < max_pipeline`) y toda transacción falla con TypeError.
+    // Se reimplementa sobre una conexión reservada, que no pasa por esa comprobación.
+    (client as unknown as { begin: unknown }).begin = async (fn: (tx: postgres.TransactionSql) => unknown) => {
+      const tx = await client.reserve();
+      try {
+        await tx`BEGIN`;
+        const out = fn(tx as unknown as postgres.TransactionSql);
+        const result = await (Array.isArray(out) ? Promise.all(out) : out);
+        await tx`COMMIT`;
+        return result;
+      } catch (err) {
+        await tx`ROLLBACK`.catch(() => {});
+        throw err;
+      } finally {
+        tx.release();
+      }
+    };
+  }
+  return client;
+}
+
+export const sql = globalForDb.__pg ?? createClient(url);
 
 if (process.env.NODE_ENV !== "production") globalForDb.__pg = sql;
 
