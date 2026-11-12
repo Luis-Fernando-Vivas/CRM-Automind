@@ -3,7 +3,8 @@
 import { motion } from "framer-motion";
 import { AlertTriangle, ChevronDown, Cookie, Gauge, Globe2, LockOpen, ServerCrash, ShieldOff, Smartphone, UserX } from "lucide-react";
 import { useState } from "react";
-import { LEAD_TYPE_PITCH, LEGAL_DISCLAIMER, problemInfo, type ProblemInfo } from "@/lib/legal/problem-info";
+import type { Pais } from "@/lib/country";
+import { leadTypePitch, LEGAL_DISCLAIMER, problemInfo, type ProblemInfo } from "@/lib/legal/problem-info";
 import { motionFast } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { LEAD_TYPE_META } from "./labels";
@@ -30,8 +31,8 @@ export function Cite({ children }: { children: string }) {
   return <span className="inline-flex h-5 items-center rounded-[4px] border border-border px-1.5 font-mono text-[11px] text-fg-muted">{children}</span>;
 }
 
-function Finding({ tag, index, isQuebec, extra, defaultOpen }: { tag: string; index: number; isQuebec: boolean; extra?: string; defaultOpen: boolean }) {
-  const info = problemInfo(tag);
+function Finding({ tag, index, pais, isQuebec, extra, defaultOpen }: { tag: string; index: number; pais: Pais; isQuebec: boolean; extra?: string; defaultOpen: boolean }) {
+  const info = problemInfo(tag, pais);
   const Icon = ICONS[info.icon];
   const [open, setOpen] = useState(defaultOpen);
   const sev = SEVERITY[info.severity];
@@ -60,16 +61,15 @@ function Finding({ tag, index, isQuebec, extra, defaultOpen }: { tag: string; in
       </button>
       {open && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={motionFast} className="space-y-2 pb-4 pl-[60px] pr-4 text-[13px] leading-relaxed">
-          <p>
-            <span className="text-fg">PIPEDA · </span>
-            <span className="text-fg-muted">{info.pipeda}</span>
-          </p>
-          {info.quebec !== "—" && (
-            <p>
-              <span className="text-fg">Quebec · Ley 25{!isQuebec && " (si opera en Quebec)"} · </span>
-              <span className="text-fg-muted">{info.quebec}</span>
+          {info.laws.map((law) => (
+            <p key={law.name}>
+              <span className="text-fg">
+                {law.name}
+                {law.quebecOnly && !isQuebec && " (si opera en Quebec)"} ·{" "}
+              </span>
+              <span className="text-fg-muted">{law.text}</span>
             </p>
-          )}
+          ))}
           <p className="border-l-2 border-accent pl-3 text-fg">{info.pitch}</p>
         </motion.div>
       )}
@@ -83,6 +83,7 @@ export function Diagnosis({
   rastreadoresSinAviso,
   tiempoCarga,
   provincia,
+  pais = "CA",
   idioma,
 }: {
   tipoLead: string;
@@ -90,12 +91,13 @@ export function Diagnosis({
   rastreadoresSinAviso: string[];
   tiempoCarga: number | null;
   provincia: string;
+  pais?: Pais;
   idioma: string | null;
 }) {
-  const pitch = LEAD_TYPE_PITCH[tipoLead];
+  const pitch = leadTypePitch(tipoLead, pais);
   const meta = LEAD_TYPE_META[tipoLead];
-  const isQuebec = provincia === "QC";
-  const high = problemas.filter((p) => problemInfo(p).severity === "alta").length;
+  const isQuebec = pais === "CA" && provincia === "QC";
+  const high = problemas.filter((p) => problemInfo(p, pais).severity === "alta").length;
   return (
     <div className="overflow-hidden rounded-[14px] border border-border bg-surface">
       {pitch && (
@@ -129,6 +131,7 @@ export function Diagnosis({
               tag={p}
               index={i}
               defaultOpen={i === 0}
+              pais={pais}
               isQuebec={isQuebec}
               extra={p === "lenta" && tiempoCarga ? `${tiempoCarga.toFixed(1)} s` : p === "rastreadores_sin_aviso" && rastreadoresSinAviso.length ? rastreadoresSinAviso.join(", ") : undefined}
             />

@@ -148,7 +148,8 @@ export async function readSummary(file: string, sheetName = "RESUMEN"): Promise<
     found = true;
     const g = (k: string) => Number(r.record[k] ?? 0) || 0;
     rows.push({
-      provincia: String(r.record["Provincia"] ?? "").trim(),
+      // Canadá: "Provincia"; Colombia: "Departamento"
+      provincia: String(r.record["Provincia"] ?? r.record["Departamento"] ?? "").trim(),
       leads: g("Leads"),
       falloPrivacidad: g("Fallo privacidad"),
       webCaida: g("Web caida"),

@@ -3,6 +3,7 @@
  * Todos los nombres de columna salen de una lista blanca; los valores siempre van como parámetros.
  */
 import type postgres from "postgres";
+import type { Pais } from "@/lib/country";
 import { type Condition, type FilterGroup, isConditionComplete, isGroup, type LeadFilter, NONE } from "@/lib/leads/filters";
 
 type Sql = postgres.Sql;
@@ -170,8 +171,9 @@ export function normalizeSearch(q: string): string[] {
     .slice(0, 6);
 }
 
-export function buildWhere(sql: Sql, filter: LeadFilter, q: string, extra: Frag[] = []): Frag {
-  const parts: Frag[] = [...extra];
+/** WHERE completo para `leads l`: siempre acotado al país activo, más filtros y búsqueda. */
+export function buildWhere(sql: Sql, pais: Pais, filter: LeadFilter, q: string, extra: Frag[] = []): Frag {
+  const parts: Frag[] = [sql`l.pais = ${pais}`, ...extra];
   const f = filter.conditions.map((c) => conditionToSql(sql, c)).filter((x): x is Frag => x != null);
   if (f.length) parts.push(join(sql, f, filter.conjunction === "or" ? "OR" : "AND"));
 

@@ -16,6 +16,7 @@ import {
   smallint,
   text,
   timestamp,
+  varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -57,7 +58,8 @@ export const pipelineStages = pgTable("pipeline_stages", {
 export const leads = pgTable("leads", {
   id: serial("id").primaryKey(),
   fuente: text("fuente").notNull().unique(),
-  provincia: char("provincia", { length: 2 }).notNull(),
+  pais: char("pais", { length: 2 }).$type<"CA" | "CO">().notNull().default("CA"),
+  provincia: varchar("provincia", { length: 3 }).notNull(),
   region: text("region").notNull(),
   ciudad: text("ciudad"),
   ciudadOrigen: citySource("ciudad_origen"),

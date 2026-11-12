@@ -4,17 +4,20 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, KanbanSquare, LineChart, Users } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useCountry } from "@/components/app/country-context";
 import { EmptyState } from "@/components/app/empty-state";
 import { LEAD_TYPE_META, problemFull } from "@/components/leads/labels";
 import { useUsers } from "@/components/leads/use-leads";
 import { Button } from "@/components/ui/button";
 import { Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Skeleton } from "@/components/ui/primitives";
+import { formatMoney } from "@/lib/country";
 import { api, cn, nf } from "@/lib/utils";
 import type { DashboardData } from "@/server/dashboard";
-import { CanadaMap } from "./canada-map";
+
 import { Funnel } from "./funnel";
-import { ChartCard, DataTable, Delta, fmtCad, fmtInt, fmtPct, StatTile } from "./parts";
+import { ChartCard, DataTable, Delta, fmtInt, fmtPct, StatTile } from "./parts";
 import { RankedBars } from "./ranked-bars";
+import { RegionMap } from "./region-map";
 import { WeeklyChart } from "./weekly-chart";
 
 const PRESETS = [
@@ -45,6 +48,8 @@ function rangeFor(days: number) {
 }
 
 export function DashboardView() {
+  const { pais, meta } = useCountry();
+  const fmtMoney = (n: number) => formatMoney(n, pais);
   const [preset, setPreset] = useState<PresetId>("90d");
   const [userId, setUserId] = useState<number | null>(null);
   const [metric, setMetric] = useState<MetricId>("total");
@@ -55,7 +60,7 @@ export function DashboardView() {
   const user = sellers.find((u) => u.id === userId);
 
   const q = useQuery({
-    queryKey: ["dashboard", range, userId],
+    queryKey: ["dashboard", pais, range, userId],
     queryFn: () => api<DashboardData & { ms: number }>(`/api/dashboard?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}${userId ? `&userId=${userId}` : ""}`),
     placeholderData: keepPreviousData,
     staleTime: 30_000,
@@ -73,6 +78,7 @@ export function DashboardView() {
     <div className="h-full overflow-y-auto scrollbar-thin">
       <header className="flex min-h-14 flex-wrap items-center gap-3 border-b border-border bg-bg px-4 py-3 md:px-6">
         <h1 className="text-[16px] font-medium">Dashboard</h1>
+        <span className="font-mono text-[12px] text-fg-subtle">{meta.name}</span>
         <span className="text-[13px] text-fg-muted">
           {rangeFmt.format(new Date(range.from))} – {rangeFmt.format(lastDay)}
           {user && ` · ${user.name}`}
@@ -140,8 +146,8 @@ export function DashboardView() {
                 foot={<span className="text-fg-subtle">{k.cohorte ? `${nf.format(k.cohorte)} entradas al pipeline` : "Sin entradas en el periodo"}</span>}
               />
               <StatTile label="Reuniones" value={k.reuniones} format={fmtInt} info="Leads con una reunión registrada o movidos a una etapa de reunión en el periodo" foot={<Delta current={k.reuniones} previous={k.reunionesPrev} label={p.vs} />} />
-              <StatTile label="Tratos ganados" value={k.ganados} format={fmtInt} info="Leads movidos a una etapa ganada en el periodo" foot={k.valorGanado > 0 ? <span className="text-fg-muted">{fmtCad(k.valorGanado)}</span> : <Delta current={k.ganados} previous={k.ganadosPrev} label={p.vs} />} />
-              <StatTile label="Valor del pipeline" value={k.valorPipeline} format={fmtCad} info="Suma del valor estimado de los leads hoy en etapas abiertas" foot={<span className="text-fg-subtle">{nf.format(k.abiertos)} tratos abiertos</span>} />
+              <StatTile label="Tratos ganados" value={k.ganados} format={fmtInt} info="Leads movidos a una etapa ganada en el periodo" foot={k.valorGanado > 0 ? <span className="text-fg-muted">{fmtMoney(k.valorGanado)}</span> : <Delta current={k.ganados} previous={k.ganadosPrev} label={p.vs} />} />
+              <StatTile label="Valor del pipeline" value={k.valorPipeline} format={fmtMoney} info="Suma del valor estimado de los leads hoy en etapas abiertas" foot={<span className="text-fg-subtle">{nf.format(k.abiertos)} tratos abiertos</span>} />
             </>
           )}
         </div>
@@ -190,12 +196,12 @@ export function DashboardView() {
           </ChartCard>
         </div>
 
-        {/* Mapa + ranking provincial */}
+        {/* Mapa + ranking por provincia / departamento */}
         <div className="grid gap-3 xl:grid-cols-3">
           <ChartCard
             className="xl:col-span-2"
-            title="Leads por provincia"
-            subtitle="Pulsa una provincia para abrir sus leads"
+            title={`Leads por ${meta.region.toLowerCase()}`}
+            subtitle={pais === "CO" ? "Pulsa un departamento para abrir sus leads" : "Pulsa una provincia para abrir sus leads"}
             actions={
               <div role="radiogroup" aria-label="Métrica del mapa" className="flex flex-wrap items-center rounded-lg border border-border p-0.5">
                 {METRICS.map((m) => (
@@ -211,11 +217,11 @@ export function DashboardView() {
                 ))}
               </div>
             }
-            table={d && <DataTable head={["Provincia", "Leads", "Fallo privacidad", "Con email o teléfono", "En pipeline"]} align={["left", "right", "right", "right", "right"]} rows={d.provinces.map((pr) => [pr.name, pr.total, pr.fallo, pr.contactables, pr.en_pipeline])} />}
+            table={d && <DataTable head={[meta.region, "Leads", "Fallo privacidad", "Con email o teléfono", "En pipeline"]} align={["left", "right", "right", "right", "right"]} rows={d.provinces.map((pr) => [pr.name, pr.total, pr.fallo, pr.contactables, pr.en_pipeline])} />}
           >
-            {d ? <CanadaMap values={provinceValues} metricLabel={metricLabel} /> : <Skeleton className="h-[440px] w-full" />}
+            {d ? <RegionMap pais={pais} values={provinceValues} metricLabel={metricLabel} /> : <Skeleton className="h-[440px] w-full" />}
           </ChartCard>
-          <ChartCard title="Ranking provincial" subtitle={metricLabel}>
+          <ChartCard title={pais === "CO" ? "Ranking por departamento" : "Ranking provincial"} subtitle={metricLabel}>
             {d ? <RankedBars items={provinceValues.map((v) => ({ key: v.code, label: v.name, value: v.value, href: `/leads?provincia=${v.code}` }))} max={9} /> : <Skeleton className="h-80 w-full" />}
           </ChartCard>
         </div>
@@ -264,7 +270,7 @@ export function DashboardView() {
                             {nf.format(v)}
                           </td>
                         ))}
-                        <td className={cn("tabular py-2 text-right font-mono", s.valor_ganado === 0 && "text-fg-subtle")}>{fmtCad(s.valor_ganado)}</td>
+                        <td className={cn("tabular py-2 text-right font-mono", s.valor_ganado === 0 && "text-fg-subtle")}>{fmtMoney(s.valor_ganado)}</td>
                       </tr>
                     ))}
                   </tbody>

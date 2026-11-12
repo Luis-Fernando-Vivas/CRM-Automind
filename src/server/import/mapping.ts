@@ -11,7 +11,7 @@ export type CanonicalField = (typeof CANONICAL_FIELDS)[number];
 export const REQUIRED_FIELDS: CanonicalField[] = ["nombre"];
 
 export const FIELD_LABELS: Record<CanonicalField, string> = {
-  provincia: "Provincia (código)", region: "Provincia (nombre)", ciudad: "Ciudad", nombre: "Nombre del negocio",
+  provincia: "Provincia / departamento (código)", region: "Provincia / departamento (nombre)", ciudad: "Ciudad", nombre: "Nombre del negocio",
   categoria: "Categoría (OSM)", tipo_lead: "Tipo de lead", web: "Web", email: "Email", otros_emails: "Otros emails",
   telefono: "Teléfono", direccion: "Dirección", postal: "Código postal", facebook: "Facebook", instagram: "Instagram",
   n_legales: "Nº problemas legales", problemas: "Problemas", rastreadores: "Rastreadores", idioma_web: "Idioma web",
@@ -20,8 +20,8 @@ export const FIELD_LABELS: Record<CanonicalField, string> = {
 
 /** Sinónimos para autodetectar columnas de archivos con otras cabeceras. */
 const SYNONYMS: Record<CanonicalField, string[]> = {
-  provincia: ["provincia", "province", "prov", "province_code", "state"],
-  region: ["region", "province_name", "nombre_provincia"],
+  provincia: ["provincia", "province", "prov", "province_code", "state", "depto", "cod_departamento", "codigo_departamento"],
+  region: ["region", "province_name", "nombre_provincia", "departamento", "nombre_departamento"],
   ciudad: ["ciudad", "city", "ville", "municipality", "town"],
   nombre: ["nombre", "name", "business", "business_name", "company", "empresa", "nom"],
   categoria: ["categoria", "category", "categorie", "type", "osm_tag"],
@@ -90,9 +90,77 @@ export function provinceCode(input: unknown): string | null {
   if (input == null) return null;
   const s = String(input).trim();
   if (!s) return null;
-  const up = s.toUpperCase();
+  const up = s.toUpperCase().replace(/^CA-/, "");
   if (up in PROVINCES) return up;
   if (up === "PQ") return "QC";
   if (up === "NF") return "NL";
   return PROVINCE_BY_NAME.get(norm(s)) ?? null;
 }
+
+/**
+ * Departamentos de Colombia: código ISO 3166-2 sin el prefijo "CO-" → nombre (tal como lo trae
+ * el Excel de origen). "NA" agrupa los leads sin departamento identificado.
+ */
+export const CO_DEPARTMENTS: Record<string, string> = {
+  AMA: "Amazonas", ANT: "Antioquia", ARA: "Arauca", ATL: "Atlántico", BOL: "Bolívar", BOY: "Boyacá",
+  CAL: "Caldas", CAQ: "Caquetá", CAS: "Casanare", CAU: "Cauca", CES: "Cesar", CHO: "Chocó", COR: "Córdoba",
+  CUN: "Cundinamarca", DC: "Bogotá, Distrito Capital", GUA: "Guainía", GUV: "Guaviare", HUI: "Huila",
+  LAG: "La Guajira", MAG: "Magdalena", MET: "Meta", NAR: "Nariño", NSA: "Norte de Santander", PUT: "Putumayo",
+  QUI: "Quindío", RIS: "Risaralda", SAP: "Archipiélago de San Andrés, Providencia y Santa Catalina",
+  SAN: "Santander", SUC: "Sucre", TOL: "Tolima", VAC: "Valle del Cauca", VAU: "Vaupés", VID: "Vichada",
+  NA: "Sin departamento",
+};
+const CO_BY_NAME = new Map(Object.entries(CO_DEPARTMENTS).map(([code, name]) => [norm(name), code]));
+for (const [alias, code] of [
+  ["bogota", "DC"], ["bogota_d.c.", "DC"], ["bogota_dc", "DC"], ["distrito_capital", "DC"], ["santafe_de_bogota_d.c", "DC"],
+  ["san_andres", "SAP"], ["san_andres_y_providencia", "SAP"], ["archipielago_de_san_andres_providencia_y_santa_catalina", "SAP"],
+  ["valle", "VAC"], ["guajira", "LAG"], ["norte_santander", "NSA"],
+] as const) CO_BY_NAME.set(alias, code);
+
+/** Código de departamento colombiano a partir de "CO-ANT", "ANT" (solo con prefijo o 3 letras conocidas) o el nombre. */
+export function departmentCode(input: unknown): string | null {
+  if (input == null) return null;
+  const s = String(input).trim();
+  if (!s) return null;
+  const up = s.toUpperCase();
+  if (up.startsWith("CO-")) {
+    const code = up.slice(3);
+    return code in CO_DEPARTMENTS ? code : null;
+  }
+  // Sin prefijo solo se aceptan los de 3 letras: los de 2 ("DC", "NA") chocarían con otros usos
+  if (up.length === 3 && up in CO_DEPARTMENTS) return up;
+  return CO_BY_NAME.get(norm(s).replace(/,/g, "")) ?? CO_BY_NAME.get(norm(s)) ?? null;
+}
+
+export type CountryCode = "CA" | "CO";
+
+export interface ResolvedRegion {
+  pais: CountryCode;
+  code: string;
+  name: string;
+}
+
+/**
+ * Resuelve país + provincia/departamento desde las columnas de código y nombre.
+ * El país lo decide el propio dato ("CO-ANT", "Antioquia", "ON", "Ontario");
+ * `hint` (país fijo elegido en el asistente) solo desempata.
+ */
+export function resolveRegion(codeInput: unknown, nameInput: unknown, hint?: CountryCode | null): ResolvedRegion | null {
+  const tryCa = () => {
+    const c = provinceCode(codeInput) ?? provinceCode(nameInput);
+    return c ? { pais: "CA" as const, code: c, name: PROVINCES[c] ?? c } : null;
+  };
+  const tryCo = () => {
+    const c = departmentCode(codeInput) ?? departmentCode(nameInput);
+    if (!c && hint === "CO") {
+      // Con el país fijado, también valen los códigos cortos sin prefijo ("DC", "NA")
+      const up = codeInput == null ? "" : String(codeInput).trim().toUpperCase();
+      if (up in CO_DEPARTMENTS) return { pais: "CO" as const, code: up, name: CO_DEPARTMENTS[up]! };
+    }
+    return c ? { pais: "CO" as const, code: c, name: CO_DEPARTMENTS[c] ?? c } : null;
+  };
+  return hint === "CO" ? (tryCo() ?? tryCa()) : (tryCa() ?? tryCo());
+}
+
+/** Nombres válidos de provincia o departamento (para marcar regiones no estándar en el reporte). */
+export const KNOWN_REGION_NAMES = new Set([...Object.values(PROVINCES), ...Object.values(CO_DEPARTMENTS)]);

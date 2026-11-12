@@ -6,7 +6,7 @@
 --   2. Cambia la contraseña del administrador (busca CAMBIA-ESTA-CONTRASEÑA, al final).
 --   3. Run. Es una única transacción: si algo falla, no se aplica nada.
 --
--- Después, para cargar los 141.974 leads desde tu PC:
+-- Después, para cargar los leads (141.974 de Canadá y 75.956 de Colombia) desde tu PC:
 --   pon la conexión de Supabase (puerto 5432) en DIRECT_URL del .env y ejecuta
 --   `npm run import`. No hace falta `npm run db:migrate`: este script ya marca la
 --   migración 0001 como aplicada.
@@ -70,7 +70,8 @@ CREATE TABLE public.leads (
   fuente                 text NOT NULL UNIQUE,           -- "OSM node/13639844979" (clave de upsert)
 
   -- Ubicación
-  provincia              char(2) NOT NULL,
+  pais                   char(2) NOT NULL DEFAULT 'CA' CONSTRAINT leads_pais_check CHECK (pais IN ('CA', 'CO')),
+  provincia              varchar(3) NOT NULL,
   region                 text NOT NULL,
   ciudad                 text,
   ciudad_origen          public.city_source,
@@ -153,6 +154,9 @@ CREATE TABLE public.leads (
 
 -- Índices de filtrado y orden
 CREATE INDEX leads_provincia_idx      ON public.leads (provincia);
+CREATE INDEX leads_pais_score_idx     ON public.leads (pais, score DESC, id);
+CREATE INDEX leads_pais_provincia_idx ON public.leads (pais, provincia);
+CREATE INDEX leads_pais_stage_idx     ON public.leads (pais, stage_id) WHERE stage_id IS NOT NULL;
 CREATE INDEX leads_tipo_lead_idx      ON public.leads (tipo_lead);
 CREATE INDEX leads_categoria_idx      ON public.leads (categoria_valor);
 CREATE INDEX leads_macro_idx          ON public.leads (macro_categoria);
@@ -287,7 +291,7 @@ CREATE TRIGGER saved_views_touch BEFORE UPDATE ON public.saved_views FOR EACH RO
 
 -- Registro de migraciones (así `npm run db:migrate` no vuelve a aplicar la 0001) ----------
 CREATE TABLE IF NOT EXISTS public._migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
-INSERT INTO public._migrations (name) VALUES ('0001_init.sql') ON CONFLICT DO NOTHING;
+INSERT INTO public._migrations (name) VALUES ('0001_init.sql'), ('0002_enable_rls.sql'), ('0003_paises.sql') ON CONFLICT DO NOTHING;
 
 -- =============================================================================
 -- Seguridad: Row Level Security

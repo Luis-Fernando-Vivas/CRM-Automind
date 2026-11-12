@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { ListFilter, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useCountry } from "@/components/app/country-context";
 import { Button } from "@/components/ui/button";
 import { Input, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
 import {
@@ -21,6 +22,12 @@ import { FIELD_GROUPS, labelForValue, optionsFor } from "./filter-options";
 import { OptionList } from "./option-list";
 import type { Facets } from "./use-leads";
 
+/** Nombre del campo en la interfaz: "Provincia" en Canadá, "Departamento" en Colombia. */
+function useFieldLabel() {
+  const { meta } = useCountry();
+  return (f: FilterField) => (f === "provincia" ? meta.region : FILTER_FIELDS[f].label);
+}
+
 let uid = 0;
 const newId = () => `c${Date.now().toString(36)}${(uid++).toString(36)}`;
 
@@ -37,9 +44,11 @@ function defaultCondition(field: FilterField): Condition {
 export function AddFilterButton({ onAdd, compact }: { onAdd: (c: Condition) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
+  const label = useFieldLabel();
   const groups = useMemo(() => {
     const f = fold(q);
-    return FIELD_GROUPS.map((g) => ({ ...g, fields: g.fields.filter((x) => !f || fold(FILTER_FIELDS[x].label).includes(f)) })).filter((g) => g.fields.length);
+    return FIELD_GROUPS.map((g) => ({ ...g, fields: g.fields.filter((x) => !f || fold(label(x)).includes(f)) })).filter((g) => g.fields.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
   return (
@@ -74,7 +83,7 @@ export function AddFilterButton({ onAdd, compact }: { onAdd: (c: Condition) => v
                   }}
                   className="flex h-8 w-full items-center rounded-md px-2 text-left text-[13px] hover:bg-surface-2 focus-visible:bg-surface-2"
                 >
-                  {FILTER_FIELDS[f].label}
+                  {label(f)}
                 </button>
               ))}
             </div>
@@ -192,6 +201,7 @@ function ConditionChip({ c, onChange, onRemove, facets, defaultOpen }: { c: Cond
   }, [defaultOpen]);
   const complete = isConditionComplete(c);
   const kind = FILTER_FIELDS[c.field].kind;
+  const label = useFieldLabel();
   return (
     <motion.div
       layout
@@ -204,7 +214,7 @@ function ConditionChip({ c, onChange, onRemove, facets, defaultOpen }: { c: Cond
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button className="flex h-full items-center gap-1 pl-2.5 pr-2 hover:bg-surface-2">
-            <span className="text-fg-muted">{FILTER_FIELDS[c.field].label}</span>
+            <span className="text-fg-muted">{label(c.field)}</span>
             {kind !== "bool" && <span className="text-fg-subtle">{OPERATOR_LABELS[c.op]}</span>}
             <span className="max-w-48 truncate font-medium">{summarize(c, facets)}</span>
           </button>
@@ -213,7 +223,7 @@ function ConditionChip({ c, onChange, onRemove, facets, defaultOpen }: { c: Cond
           <ConditionEditor c={c} onChange={onChange} facets={facets} />
         </PopoverContent>
       </Popover>
-      <button onClick={onRemove} aria-label={`Quitar filtro ${FILTER_FIELDS[c.field].label}`} className="flex h-full items-center border-l border-border px-1.5 text-fg-subtle hover:bg-surface-2 hover:text-fg">
+      <button onClick={onRemove} aria-label={`Quitar filtro ${label(c.field)}`} className="flex h-full items-center border-l border-border px-1.5 text-fg-subtle hover:bg-surface-2 hover:text-fg">
         <X className="size-3.5" />
       </button>
     </motion.div>

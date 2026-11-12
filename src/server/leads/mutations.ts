@@ -1,6 +1,7 @@
 import "server-only";
 import type postgres from "postgres";
 import { z } from "zod";
+import type { Pais } from "@/lib/country";
 import { selectionSchema } from "@/lib/leads/filters";
 import type { SessionUser } from "@/server/auth/session";
 import { sql } from "@/server/db/client";
@@ -30,8 +31,8 @@ export type UndoPayload =
 
 const TAG_COLORS = ["#7c5cff", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#14b8a6", "#8b5cf6"];
 
-export async function runBulkAction(input: BulkAction, user: SessionUser): Promise<{ affected: number; skipped: number; undo: UndoPayload | null; tag?: { id: number; name: string; color: string } }> {
-  const ids = await resolveSelection(input.selection);
+export async function runBulkAction(input: BulkAction, user: SessionUser, pais: Pais): Promise<{ affected: number; skipped: number; undo: UndoPayload | null; tag?: { id: number; name: string; color: string } }> {
+  const ids = await resolveSelection(input.selection, pais);
   if (!ids.length) return { affected: 0, skipped: 0, undo: null };
   const a = input.action;
 

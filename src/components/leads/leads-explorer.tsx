@@ -12,6 +12,7 @@ import {
 import { Download, Map as MapIcon, Rows3 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCountry } from "@/components/app/country-context";
 import { useCanEdit, useSession } from "@/components/app/session-context";
 import { isTyping } from "@/components/app/sidebar";
 import { Button } from "@/components/ui/button";
@@ -55,7 +56,9 @@ export function LeadsExplorer({ defaultView = "table", title = "Leads" }: { defa
   const pathname = usePathname();
   const params = useSearchParams();
   const prefsKey = `am:leads-prefs:${me.id}`;
-  const queryKey = `am:leads-query:${me.id}`;
+  const { pais } = useCountry();
+  // Filtros guardados por país: los de Canadá (provincias, Ley 25…) no aplican a Colombia
+  const queryKey = `am:leads-query:${me.id}:${pais}`;
   const viewParam = params.get("vista");
   const view: "table" | "map" = viewParam === "mapa" ? "map" : viewParam === "tabla" ? "table" : defaultView;
 
@@ -78,7 +81,7 @@ export function LeadsExplorer({ defaultView = "table", title = "Leads" }: { defa
       setFilter(parsedF?.success ? { ...parsedF.data, conditions: parsedF.data.conditions.map((c, i) => ({ ...c, id: `url${i}` })) } : EMPTY_FILTER);
       setQ(qParam ?? "");
     } else if (prov) {
-      setFilter({ conjunction: "and", conditions: [{ id: "prov", field: "provincia", op: "in", value: prov.split(",").slice(0, 13) }] });
+      setFilter({ conjunction: "and", conditions: [{ id: "prov", field: "provincia", op: "in", value: prov.split(",").slice(0, 40) }] });
     } else {
       try {
         const saved = JSON.parse(sessionStorage.getItem(queryKey) ?? "null") as { filter?: LeadFilter; q?: string } | null;

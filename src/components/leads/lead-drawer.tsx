@@ -20,12 +20,14 @@ import { CITY_SOURCE_LABEL, IDIOMA_LABEL } from "./labels";
 import { MiniMap } from "./mini-map";
 import { OptionList } from "./option-list";
 import { Diagnosis } from "./problem-cards";
+import { COUNTRY_META, type Pais } from "@/lib/country";
 import { useFacets } from "./use-leads";
 
 interface LeadDetail {
   lead: Record<string, unknown> & {
     id: number;
     nombre: string;
+    pais: Pais;
     provincia: string;
     region: string;
     ciudad: string | null;
@@ -394,7 +396,7 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
                 />
               </div>
               <div className="grid grid-cols-[112px_1fr] items-center gap-2 py-0.5 text-[13px]">
-                <label htmlFor="deal" className="text-fg-subtle">Valor (CAD)</label>
+                <label htmlFor="deal" className="text-fg-subtle">Valor ({COUNTRY_META[l.pais]?.currency ?? "CAD"})</label>
                 <Input
                   id="deal"
                   type="number"
@@ -422,7 +424,8 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
               <Field label="Último contacto">{l.last_contact_at ? relativeTime(l.last_contact_at) : null}</Field>
             </Section>
 
-            <Section title="Cumplimiento CASL" right={<ShieldCheck className="size-3.5 text-fg-subtle" />}>
+            <Section title={`Cumplimiento ${COUNTRY_META[l.pais]?.contactLaw ?? "CASL"}`} right={<ShieldCheck className="size-3.5 text-fg-subtle" />}>
+              {COUNTRY_META[l.pais]?.contactNote && <p className="pb-1 text-[12px] text-fg-muted">{COUNTRY_META[l.pais]!.contactNote}</p>}
               <PickerField
                 label="Consentimiento"
                 disabled={!canEdit}
@@ -441,7 +444,7 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
             </Section>
 
             <Section title="Diagnóstico">
-              <Diagnosis tipoLead={l.tipo_lead} problemas={l.problemas} rastreadoresSinAviso={l.rastreadores_sin_aviso} tiempoCarga={l.tiempo_carga} provincia={l.provincia} idioma={l.idioma_web} />
+              <Diagnosis tipoLead={l.tipo_lead} problemas={l.problemas} rastreadoresSinAviso={l.rastreadores_sin_aviso} tiempoCarga={l.tiempo_carga} provincia={l.provincia} pais={l.pais} idioma={l.idioma_web} />
               {l.rastreadores.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[13px]">
                   <span className="text-fg-subtle">Rastreadores detectados:</span>
@@ -480,7 +483,7 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
                   </span>
                 )}
               </Field>
-              <Field label="Provincia">{l.region}</Field>
+              <Field label={COUNTRY_META[l.pais]?.region ?? "Provincia"}>{l.region}</Field>
               <Field label="Código postal" copy={l.postal}>{l.postal ?? l.postal_raw}</Field>
               <div className="mt-2">
                 <MiniMap lat={l.lat} lon={l.lon} label={l.nombre} />

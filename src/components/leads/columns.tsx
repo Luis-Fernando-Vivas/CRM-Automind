@@ -92,7 +92,7 @@ export const COLUMNS: ColumnDef<LeadListRow>[] = [
           </motion.span>
           <Highlight text={r.nombre} terms={meta(table.options.meta).terms} className="truncate text-fg" />
           {r.do_not_contact && (
-            <Tooltip content="No contactar (CASL)">
+            <Tooltip content="Marcado como no contactar">
               <Ban className="size-3.5 shrink-0 text-danger" aria-label="No contactar" />
             </Tooltip>
           )}

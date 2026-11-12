@@ -17,6 +17,9 @@ export const PROBLEM_SHORT: Record<string, string> = {
   dns_no_resuelve: "DNS caído",
   sin_https: "Sin HTTPS",
   no_movil: "No móvil",
+  sin_politica_tratamiento: "Sin política",
+  sin_derechos_titular: "Sin derechos titular",
+  sin_canal_reclamos: "Sin canal reclamos",
 };
 
 export const problemShort = (t: string) => PROBLEM_SHORT[t] ?? problemLabel(t);

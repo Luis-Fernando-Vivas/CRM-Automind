@@ -5,6 +5,7 @@ import type { GeoJSONSource, Map as MlMap, MapLayerMouseEvent } from "maplibre-g
 import { Loader2, MapPinOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/app/empty-state";
+import { useCountry } from "@/components/app/country-context";
 import type { LeadFilter } from "@/lib/leads/filters";
 import { cn, nf } from "@/lib/utils";
 import { MAP_STYLE } from "./mini-map";
@@ -17,10 +18,6 @@ import { MAP_STYLE } from "./mini-map";
 const ACCENT = "#2b4fc4";
 const CONTEXT = "#8a8f9c";
 const RING = "#ffffff";
-const CANADA: [[number, number], [number, number]] = [
-  [-141, 41.6],
-  [-52.6, 70],
-];
 
 type PointTuple = [number, number, number, number, string];
 type ClusterTuple = [number, number, number, number, number | null];
@@ -61,6 +58,8 @@ function toGeoJSON(r: GeoResponse): GeoJSON.FeatureCollection {
 }
 
 export function LeadsMap({ filter, q, onOpen, className }: { filter: LeadFilter; q: string; onOpen: (id: number) => void; className?: string }) {
+  const { meta } = useCountry();
+  const bounds = meta.bounds;
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const reqRef = useRef<AbortController | null>(null);
@@ -112,7 +111,7 @@ export function LeadsMap({ filter, q, onOpen, className }: { filter: LeadFilter;
       try {
         const maplibre = await import("maplibre-gl");
         if (cancelled || !ref.current) return;
-        map = new maplibre.Map({ container: ref.current, style: MAP_STYLE, bounds: CANADA, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false });
+        map = new maplibre.Map({ container: ref.current, style: MAP_STYLE, bounds, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false });
         map.touchZoomRotate.disableRotation();
         map.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
         mapRef.current = map;

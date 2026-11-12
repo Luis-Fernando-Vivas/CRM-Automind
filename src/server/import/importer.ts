@@ -9,7 +9,7 @@
  *  - Reporte final comparado contra la hoja RESUMEN cuando existe.
  */
 import type postgres from "postgres";
-import { applyMapping, autoDetectMapping, type ColumnMapping, PROVINCES } from "./mapping";
+import { applyMapping, autoDetectMapping, type ColumnMapping, KNOWN_REGION_NAMES } from "./mapping";
 import { detectDuplicates, type DuplicateSummary, inferCities, recomputeScores } from "./postprocess";
 import { inspectWorkbook, readSource, readSummary, type SummaryRow } from "./readers";
 import { LEAD_ROW_COLUMNS, type LeadRow, type RowIssue, transformRow } from "./transform";
@@ -242,7 +242,6 @@ export async function runImport(sql: postgres.Sql, opts: ImportOptions): Promise
     const regions = summary
       ? summary.filter((s) => s.provincia.toUpperCase() !== "TOTAL").map((s) => s.provincia)
       : [...fileStats.keys()].sort();
-    const knownNames = new Set(Object.values(PROVINCES));
     for (const region of regions) {
       const exp = summary?.find((s) => s.provincia === region) ?? null;
       const f = fileStats.get(region) ?? emptyCounters();
@@ -263,7 +262,7 @@ export async function runImport(sql: postgres.Sql, opts: ImportOptions): Promise
           archivo,
           baseDatos,
           ok,
-          nota: cleaningMetric && diff > 0 ? `${diff} descartados en limpieza (ver log)` : !knownNames.has(region) ? "Provincia no estándar" : undefined,
+          nota: cleaningMetric && diff > 0 ? `${diff} descartados en limpieza (ver log)` : !KNOWN_REGION_NAMES.has(region) ? "Región no estándar" : undefined,
         });
       }
     }

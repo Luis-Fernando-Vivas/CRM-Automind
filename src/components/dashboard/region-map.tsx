@@ -1,10 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { geoArea, geoConicConformal, geoPath } from "d3-geo";
+import { geoArea, geoConicConformal, geoMercator, geoPath } from "d3-geo";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/primitives";
+import { COUNTRY_META, type Pais } from "@/lib/country";
 import { cn, nf } from "@/lib/utils";
 
 interface ProvinceFeature {
@@ -66,13 +67,20 @@ function classOf(value: number, b: number[]): number {
 
 const H = 440;
 
-/** Mapa coroplético secuencial (un tono, claro→oscuro; en oscuro el ancla se invierte). */
-export function CanadaMap({ values, metricLabel }: { values: ProvinceValue[]; metricLabel: string }) {
+const GEO: Record<Pais, { url: string; projection: () => ReturnType<typeof geoConicConformal> | ReturnType<typeof geoMercator> }> = {
+  CA: { url: "/geo/canada-provinces.json", projection: () => geoConicConformal().parallels([49, 77]).rotate([96, 0]) },
+  // Cerca del ecuador Mercator apenas deforma; San Andrés va ampliado en el propio GeoJSON
+  CO: { url: "/geo/colombia-departamentos.json", projection: () => geoMercator() },
+};
+
+/** Mapa coroplético secuencial por provincia o departamento (un tono, claro→oscuro; en oscuro el ancla se invierte). */
+export function RegionMap({ pais, values, metricLabel }: { pais: Pais; values: ProvinceValue[]; metricLabel: string }) {
+  const meta = COUNTRY_META[pais];
   const router = useRouter();
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(560);
   const [hover, setHover] = useState<{ code: string; x: number; y: number } | null>(null);
-  const { data: geo } = useQuery({ queryKey: ["geo-canada"], queryFn: () => fetch("/geo/canada-provinces.json").then((r) => r.json() as Promise<Collection>).then(rewind), staleTime: Infinity });
+  const { data: geo } = useQuery({ queryKey: ["geo", pais], queryFn: () => fetch(GEO[pais].url).then((r) => r.json() as Promise<Collection>).then(rewind), staleTime: Infinity });
 
   useEffect(() => {
     const el = wrap.current;
@@ -87,7 +95,7 @@ export function CanadaMap({ values, metricLabel }: { values: ProvinceValue[]; me
 
   const shapes = useMemo(() => {
     if (!geo) return [];
-    const projection = geoConicConformal().parallels([49, 77]).rotate([96, 0]).fitExtent(
+    const projection = GEO[pais].projection().fitExtent(
       [
         [8, 8],
         [width - 8, H - 8],
@@ -96,7 +104,7 @@ export function CanadaMap({ values, metricLabel }: { values: ProvinceValue[]; me
     );
     const path = geoPath(projection);
     return geo.features.map((f) => ({ code: f.properties.code, d: path(f as unknown as GeoJSON.Feature) ?? "", centroid: path.centroid(f as unknown as GeoJSON.Feature) }));
-  }, [geo, width]);
+  }, [geo, width, pais]);
 
   const h = hover ? byCode.get(hover.code) : null;
   const legend = b.length ? [0, ...b].map((lo, i) => ({ lo, hi: b[i] ?? null, color: STEPS[i]! })) : [];
@@ -107,7 +115,7 @@ export function CanadaMap({ values, metricLabel }: { values: ProvinceValue[]; me
         {!geo ? (
           <Skeleton className="h-[440px] w-full" />
         ) : (
-          <svg width={width} height={H} role="group" aria-label={`Mapa de Canadá por provincia: ${metricLabel}`}>
+          <svg width={width} height={H} role="group" aria-label={`Mapa de ${meta.name} por ${meta.region.toLowerCase()}: ${metricLabel}`}>
             {shapes.map((s) => {
               const v = byCode.get(s.code);
               const c = classOf(v?.value ?? 0, b);

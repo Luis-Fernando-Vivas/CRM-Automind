@@ -58,7 +58,7 @@ export const LeadCard = memo(
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[14px] text-fg">{lead.nombre}</span>
               {lead.do_not_contact && (
-                <Tooltip content="No contactar (CASL)">
+                <Tooltip content="Marcado como no contactar">
                   <Ban className="size-3.5 shrink-0 text-danger" aria-label="No contactar" />
                 </Tooltip>
               )}

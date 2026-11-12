@@ -8,14 +8,20 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/primitives";
 import { api, cn, nf } from "@/lib/utils";
-import { CANONICAL_FIELDS, type CanonicalField, type ColumnMapping, FIELD_LABELS, PROVINCES } from "@/server/import/mapping";
+import { CANONICAL_FIELDS, CO_DEPARTMENTS, type CanonicalField, type ColumnMapping, FIELD_LABELS, PROVINCES } from "@/server/import/mapping";
 import type { ImportReport } from "@/server/import/importer";
 import type { UploadPreview } from "@/server/import/jobs";
 
 const REQUIRED: CanonicalField[] = ["nombre"];
 /** Campos que admiten un valor fijo si el archivo no los trae. */
 const CONSTANT_FIELDS: Partial<Record<CanonicalField, { label: string; options?: { value: string; label: string }[] }>> = {
-  provincia: { label: "Provincia fija", options: Object.entries(PROVINCES).map(([value, label]) => ({ value, label: `${label} (${value})` })) },
+  provincia: {
+    label: "Provincia o departamento fijo",
+    options: [
+      ...Object.entries(PROVINCES).map(([value, label]) => ({ value, label: `Canadá · ${label} (${value})` })),
+      ...Object.entries(CO_DEPARTMENTS).map(([code, label]) => ({ value: `CO-${code}`, label: `Colombia · ${label} (${code})` })),
+    ],
+  },
   tipo_lead: {
     label: "Tipo fijo",
     options: [
@@ -333,7 +339,7 @@ export function ImportWizard() {
             {(missingRequired.length > 0 || missingProvince) && (
               <span className="flex items-center gap-1.5 text-[13px] text-danger">
                 <AlertTriangle className="size-4" />
-                {missingRequired.length ? "Falta el nombre del negocio" : "Falta la provincia (columna o valor fijo)"}
+                {missingRequired.length ? "Falta el nombre del negocio" : "Falta la provincia o el departamento (columna o valor fijo)"}
               </span>
             )}
             <Button variant="primary" disabled={starting || missingRequired.length > 0 || missingProvince} onClick={start}>

@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CalendarDays,
   Flame,
+  Globe2,
   Inbox,
   KanbanSquare,
   Keyboard,
@@ -25,9 +26,11 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ScoreBadge } from "@/components/leads/cells";
 import { useDebounced } from "@/components/leads/use-leads";
 import { Kbd } from "@/components/ui/primitives";
+import { COUNTRIES, COUNTRY_META, type Pais } from "@/lib/country";
 import type { LeadFilter } from "@/lib/leads/filters";
 import { api } from "@/lib/utils";
 import type { LeadListRow } from "@/server/leads/queries";
+import { useCountry } from "./country-context";
 import { useSession } from "./session-context";
 import { isTyping } from "./sidebar";
 import { useToggleTheme } from "./theme-toggle";
@@ -40,7 +43,8 @@ export function leadsHref(filter: LeadFilter, view?: "mapa"): string {
   return `/leads?f=${encodeURIComponent(JSON.stringify(filter))}${view ? `&vista=${view}` : ""}`;
 }
 
-const QUICK_FILTERS: { label: string; icon: typeof Flame; filter: LeadFilter }[] = [
+type QuickFilter = { label: string; icon: typeof Flame; filter: LeadFilter; only?: Pais };
+const QUICK_FILTERS: QuickFilter[] = [
   {
     label: "Leads calientes con teléfono",
     icon: Flame,
@@ -54,7 +58,20 @@ const QUICK_FILTERS: { label: string; icon: typeof Flame; filter: LeadFilter }[]
   {
     label: "Fallo de privacidad en Quebec (Ley 25)",
     icon: ShieldAlert,
+    only: "CA",
     filter: { conjunction: "and", conditions: [{ field: "provincia", op: "in", value: ["QC"] }, { field: "tipo_lead", op: "in", value: ["fallo_privacidad"] }] },
+  },
+  {
+    label: "Sin política de tratamiento de datos (Ley 1581)",
+    icon: ShieldAlert,
+    only: "CO",
+    filter: { conjunction: "and", conditions: [{ field: "problemas", op: "any", value: ["sin_politica_tratamiento"] }] },
+  },
+  {
+    label: "Fallo de privacidad en Bogotá",
+    icon: ShieldAlert,
+    only: "CO",
+    filter: { conjunction: "and", conditions: [{ field: "provincia", op: "in", value: ["DC"] }, { field: "tipo_lead", op: "in", value: ["fallo_privacidad"] }] },
   },
   {
     label: "Duplicados probables por revisar",
@@ -133,6 +150,7 @@ function Group({ heading, children }: { heading: string; children: ReactNode }) 
 export function CommandCenter() {
   const router = useRouter();
   const me = useSession();
+  const { pais, meta, setPais } = useCountry();
   const toggleTheme = useToggleTheme();
   const [open, setOpen] = useState(false);
   const [help, setHelp] = useState(false);
@@ -238,7 +256,7 @@ export function CommandCenter() {
                 </Group>
 
                 <Group heading="Filtros rápidos">
-                  {QUICK_FILTERS.map((f) => (
+                  {QUICK_FILTERS.filter((f) => !f.only || f.only === pais).map((f) => (
                     <Item key={f.label} value={`filtro ${f.label}`} icon={<f.icon />} onSelect={() => run(() => router.push(leadsHref(f.filter)))}>
                       {f.label}
                     </Item>
@@ -246,6 +264,12 @@ export function CommandCenter() {
                 </Group>
 
                 <Group heading="Acciones">
+                  {COUNTRIES.filter((c) => c !== pais).map((c) => (
+                    <Item key={c} value={`pais cambiar a ${COUNTRY_META[c].name}`} icon={<Globe2 />} onSelect={() => run(() => setPais(c))}>
+                      Cambiar a {COUNTRY_META[c].name}
+                      <span className="ml-2 text-[12px] text-fg-subtle">ahora: {meta.name}</span>
+                    </Item>
+                  ))}
                   <Item value="tema claro oscuro" icon={<MoonStar />} hint={<Kbd>T</Kbd>} onSelect={() => run(toggleTheme)}>Cambiar tema</Item>
                   <Item value="atajos teclado ayuda" icon={<Keyboard />} hint={<Kbd>?</Kbd>} onSelect={() => run(() => setHelp(true))}>Atajos de teclado</Item>
                   <Item

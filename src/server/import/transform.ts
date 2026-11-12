@@ -9,10 +9,12 @@ import { parsePhone } from "@/lib/parsers/phone";
 import { parseProblems, parseTrackers } from "@/lib/parsers/problems";
 import { resolveSocials } from "@/lib/parsers/social";
 import { LEAD_TYPES, type LeadType } from "@/lib/scoring";
-import { type CanonicalField, PROVINCES, provinceCode } from "./mapping";
+import { COUNTRY_META } from "@/lib/country";
+import { type CanonicalField, resolveRegion } from "./mapping";
 
 export interface LeadRow {
   fuente: string;
+  pais: "CA" | "CO";
   provincia: string;
   region: string;
   ciudad: string | null;
@@ -51,7 +53,7 @@ export interface LeadRow {
 }
 
 export const LEAD_ROW_COLUMNS = [
-  "fuente", "provincia", "region", "ciudad", "ciudad_origen", "direccion", "postal_raw", "postal", "fsa", "lat", "lon",
+  "fuente", "pais", "provincia", "region", "ciudad", "ciudad_origen", "direccion", "postal_raw", "postal", "fsa", "lat", "lon",
   "nombre", "categoria_raw", "categoria_clave", "categoria_valor", "categoria_label", "macro_categoria", "tipo_lead",
   "web", "email", "otros_emails", "telefono_raw", "telefono_e164", "telefono_ext", "telefonos_extra", "facebook_raw",
   "facebook_url", "instagram_raw", "instagram_url", "n_legales", "problemas_raw", "problemas", "rastreadores",
@@ -103,20 +105,21 @@ export function transformRow(input: Partial<Record<CanonicalField, unknown>>): T
   const nombre = cleanString(input.nombre);
   if (!nombre) return fail("nombre", "Fila sin nombre de negocio");
 
-  const provincia = provinceCode(input.provincia) ?? provinceCode(input.region);
-  if (!provincia) return fail("provincia", `Provincia no reconocida: "${String(input.provincia ?? input.region ?? "")}"`);
-  const region = PROVINCES[provincia] ?? cleanString(input.region) ?? provincia;
+  const loc = resolveRegion(input.provincia, input.region);
+  if (!loc) return fail("provincia", `Provincia o departamento no reconocido: "${String(input.provincia ?? input.region ?? "")}"`);
+  const { pais, code: provincia, name: region } = loc;
+  const country = COUNTRY_META[pais];
 
   const direccion = cleanString(input.direccion);
-  const postal = parsePostal(input.postal);
+  const postal = parsePostal(input.postal, pais);
   if (postal.raw && !postal.postal) warn("postal", `Código postal no válido: "${postal.raw}"${postal.fsa ? ` (se usa FSA ${postal.fsa})` : ""}`);
 
   let lat = toNumber(input.lat);
   let lon = toNumber(input.lon);
   if (lat != null && lon != null) {
-    // Canadá: lat 41–84, lon -141 – -52. Coordenadas fuera → descartar.
-    if (lat < 40 || lat > 85 || lon < -142 || lon > -50) {
-      warn("lat", `Coordenadas fuera de Canadá (${lat}, ${lon})`);
+    // Coordenadas fuera del país del lead → descartar.
+    if (lat < country.latRange[0] || lat > country.latRange[1] || lon < country.lonRange[0] || lon > country.lonRange[1]) {
+      warn("lat", `Coordenadas fuera de ${country.name} (${lat}, ${lon})`);
       lat = null;
       lon = null;
     }
@@ -133,7 +136,7 @@ export function transformRow(input: Partial<Record<CanonicalField, unknown>>): T
   if (emailRaw && !email) warn("email", `Email descartado (inválido o de plantilla): "${emailRaw}"`);
   const otrosEmails = parseEmailList(input.otros_emails, [email]);
 
-  const phone = parsePhone(input.telefono);
+  const phone = parsePhone(input.telefono, pais);
   if (phone.raw && !phone.e164) warn("telefono", `Teléfono no normalizable a E.164: "${phone.raw}"`);
 
   const webRaw = cleanString(input.web);
@@ -177,6 +180,7 @@ export function transformRow(input: Partial<Record<CanonicalField, unknown>>): T
     issues,
     row: {
       fuente,
+      pais,
       provincia,
       region,
       ciudad,

@@ -14,6 +14,10 @@ export const PROBLEM_TAGS = {
   dns_no_resuelve: "Dominio no resuelve (DNS)",
   sin_https: "Sin HTTPS",
   no_movil: "No adaptada a móvil",
+  // Colombia (Ley 1581 de 2012 / Decreto 1377 de 2013)
+  sin_politica_tratamiento: "Sin política de tratamiento de datos",
+  sin_derechos_titular: "Política sin derechos del titular",
+  sin_canal_reclamos: "Política sin canal de consultas y reclamos",
 } as const;
 
 export type KnownProblemTag = keyof typeof PROBLEM_TAGS;
@@ -56,6 +60,9 @@ const MATCHERS: [RegExp, KnownProblemTag][] = [
   [/^dominio no resuelve|dns/, "dns_no_resuelve"],
   [/^sin https/, "sin_https"],
   [/^no adaptada a movil/, "no_movil"],
+  [/^sin politica de tratamiento/, "sin_politica_tratamiento"],
+  [/^politica sin derechos del titular/, "sin_derechos_titular"],
+  [/^politica sin canal de (consultas|reclamos)/, "sin_canal_reclamos"],
 ];
 
 export function parseTrackers(raw: unknown): string[] {

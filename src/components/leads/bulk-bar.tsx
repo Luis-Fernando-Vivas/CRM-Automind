@@ -156,7 +156,7 @@ export function BulkBar({
                 </PopoverContent>
               </Popover>
 
-              <Button size="sm" variant="ghost" onClick={() => run({ type: "do_not_contact", value: true }, "Marcados «No contactar»")} title="Marcar como No contactar (CASL)">
+              <Button size="sm" variant="ghost" onClick={() => run({ type: "do_not_contact", value: true }, "Marcados «No contactar»")} title="Marcar como No contactar">
                 <Ban /> <span className="hidden lg:inline">No contactar</span>
               </Button>
             </>

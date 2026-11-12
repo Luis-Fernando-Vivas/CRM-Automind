@@ -64,7 +64,7 @@ export function QuickLog({ leadId, leadName, doNotContact, trigger }: { leadId: 
         {doNotContact ? (
           <div className="flex items-start gap-2 p-4 text-[13px] text-fg-muted">
             <Ban className="mt-0.5 size-4 shrink-0 text-danger" />
-            Este lead está marcado como «No contactar» (CASL). Retira la marca en su ficha para registrar contactos
+            Este lead está marcado como «No contactar». Retira la marca en su ficha para registrar contactos
           </div>
         ) : (
           <div className="space-y-3 p-3">

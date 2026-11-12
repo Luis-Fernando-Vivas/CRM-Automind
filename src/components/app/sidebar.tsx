@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Kbd, Tooltip } from "@/components/ui/primitives";
 import { CommandCenter, OPEN_PALETTE_EVENT, OPEN_SHORTCUTS_EVENT } from "./command-center";
+import { CountrySwitcher } from "./country-context";
 import { useBoardSummary } from "@/components/board/use-board";
 import { useHydrated } from "./client-only";
 import { useT } from "@/lib/i18n/provider";
@@ -93,6 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Button>
           <Logo size={22} />
           <span className="text-[15px] font-medium">Automind</span>
+          <span className="ml-auto"><CountrySwitcher collapsed /></span>
         </div>
         <main id="main" className="min-h-0 flex-1 overflow-hidden">
           {children}
@@ -127,6 +129,10 @@ function SidebarContent({ collapsed, onToggle, mobile }: { collapsed: boolean; o
             </Button>
           </Tooltip>
         )}
+      </div>
+
+      <div className={cn("px-2 pb-2", collapsed && "flex justify-center")}>
+        <CountrySwitcher collapsed={collapsed} />
       </div>
 
       <div className={cn("px-2 pb-1", collapsed && "flex justify-center")}>

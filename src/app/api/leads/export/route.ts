@@ -5,6 +5,7 @@ import { selectionSchema } from "@/lib/leads/filters";
 import { problemLabel } from "@/lib/parsers/problems";
 import { handler, requireUser } from "@/server/auth/guard";
 import { sql } from "@/server/db/client";
+import { getPais } from "@/server/country";
 import { buildWhere } from "@/server/leads/where";
 
 export const runtime = "nodejs";
@@ -19,7 +20,9 @@ const COLUMNS: { key: string; header: string; width?: number }[] = [
   { key: "categoria_label", header: "Categoría", width: 22 },
   { key: "macro_categoria", header: "Macro-categoría", width: 22 },
   { key: "ciudad", header: "Ciudad", width: 18 },
-  { key: "provincia", header: "Provincia", width: 9 },
+  { key: "provincia", header: "Provincia / depto.", width: 9 },
+  { key: "region", header: "Provincia / depto. (nombre)", width: 22 },
+  { key: "pais", header: "País", width: 6 },
   { key: "direccion", header: "Dirección", width: 30 },
   { key: "postal", header: "Postal", width: 9 },
   { key: "email", header: "Email", width: 30 },
@@ -59,14 +62,15 @@ const csvCell = (v: unknown) => {
 export const POST = handler(async (req: Request) => {
   await requireUser();
   const { selection, format } = schema.parse(await req.json());
+  const pais = await getPais();
 
   const safeWhere =
     selection.mode === "ids"
       ? sql`WHERE l.id = ANY(${selection.ids}::int[])`
-      : buildWhere(sql, selection.filter, selection.q, selection.excludeIds.length ? [sql`NOT (l.id = ANY(${selection.excludeIds}::int[]))`] : []);
+      : buildWhere(sql, pais, selection.filter, selection.q, selection.excludeIds.length ? [sql`NOT (l.id = ANY(${selection.excludeIds}::int[]))`] : []);
 
   const query = sql`
-    SELECT l.id, l.nombre, l.score, l.tipo_lead, l.categoria_label, l.macro_categoria, l.ciudad, l.provincia, l.direccion,
+    SELECT l.id, l.nombre, l.score, l.tipo_lead, l.categoria_label, l.macro_categoria, l.ciudad, l.provincia, l.region, l.pais, l.direccion,
            l.postal, l.email, l.telefono_e164, l.web, l.facebook_url, l.instagram_url, l.n_legales, l.problemas,
            l.rastreadores, l.tiempo_carga, l.idioma_web, s.name AS etapa, u.name AS vendedor, l.last_contact_at,
            l.do_not_contact, l.fuente
@@ -74,7 +78,7 @@ export const POST = handler(async (req: Request) => {
     ${safeWhere}
     ORDER BY l.score DESC, l.id`;
 
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = `${pais.toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
   const pass = new PassThrough();
 
   if (format === "csv") {

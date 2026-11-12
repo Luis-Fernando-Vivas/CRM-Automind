@@ -1,4 +1,4 @@
-/** Normalización de email, lista de emails, web y código postal canadiense. */
+/** Normalización de email, lista de emails, web y código postal (Canadá y Colombia). */
 
 const EMAIL_RE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 
@@ -11,7 +11,7 @@ const PLACEHOLDER_DOMAINS = new Set([
 const PLACEHOLDER_LOCAL = /^(your|yourname|youremail|your\.name|firstname|first\.last|firstname\.lastname|name|example|test)$/i;
 /** Nombres genéricos que solo son relleno con un proveedor gratuito (jane@gmail.com); en el dominio del negocio son personas reales. */
 const GENERIC_LOCAL = /^(john|jane|johndoe|janedoe|user|email|you|someone|me)$/i;
-const FREEMAIL = new Set(["gmail.com", "hotmail.com", "yahoo.com", "outlook.com", "live.com", "icloud.com", "aol.com", "yahoo.ca", "hotmail.ca"]);
+const FREEMAIL = new Set(["gmail.com", "hotmail.com", "yahoo.com", "outlook.com", "live.com", "icloud.com", "aol.com", "yahoo.ca", "hotmail.ca", "hotmail.es", "yahoo.es", "outlook.es"]);
 const FILE_LIKE = /\.(png|jpe?g|gif|webp|svg|css|js)$/i;
 
 export function normalizeEmail(raw: unknown): string | null {
@@ -74,10 +74,19 @@ function fixPositions(s: string): string {
     .join("");
 }
 
-export function parsePostal(raw: unknown): ParsedPostal {
+/** Colombia: código postal de 6 dígitos (2 departamento + 2 zona + 2 distrito). No tiene FSA. */
+function parseColombianPostal(original: string): ParsedPostal {
+  const first = (original.split(/[;,]/)[0] ?? "").replace(/D/g, "");
+  if (first.length === 6) return { raw: original, postal: first, fsa: null };
+  const embedded = original.match(/(?<!d)(d{6})(?!d)/);
+  return { raw: original, postal: embedded?.[1] ?? null, fsa: null };
+}
+
+export function parsePostal(raw: unknown, country: "CA" | "CO" = "CA"): ParsedPostal {
   if (raw == null) return { raw: null, postal: null, fsa: null };
   const original = String(raw).trim();
   if (!original) return { raw: null, postal: null, fsa: null };
+  if (country === "CO") return parseColombianPostal(original);
 
   const first = original.split(/[;,]/)[0] ?? "";
   // Quita prefijo de provincia ("AB T0H 1M0") y todo lo que no sea alfanumérico

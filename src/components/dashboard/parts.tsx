@@ -128,5 +128,4 @@ export function DataTable({ head, rows, align }: { head: string[]; rows: (string
 
 export const fmtInt = (n: number) => Math.round(n).toLocaleString("es-ES");
 export const fmtPct = (n: number) => `${(n * 100).toFixed(n < 0.1 ? 1 : 0)} %`;
-export const fmtCad = (n: number) => new Intl.NumberFormat("es-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 }).format(Math.round(n));
 export const fmtCompact = (n: number) => (n >= 10_000 ? `${(n / 1000).toLocaleString("es-ES", { maximumFractionDigits: 1 })} k` : n.toLocaleString("es-ES"));
