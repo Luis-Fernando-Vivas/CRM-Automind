@@ -28,9 +28,11 @@ export const sql =
     // se desactivan solas con ese puerto, o explícitamente con DATABASE_PREPARE=false
     prepare: process.env.DATABASE_PREPARE ? process.env.DATABASE_PREPARE !== "false" : !isTxPooler,
     // Y tampoco tolera el pipelining (enviar una consulta mientras otra sigue en curso por
-    // la misma conexión): Supavisor deja la segunda colgada para siempre. Con 0, cada
-    // conexión espera a que termine su consulta antes de enviar la siguiente.
-    ...(isTxPooler ? { max_pipeline: 0 } : {}),
+    // la misma conexión): Supavisor deja la segunda colgada para siempre. Se limita a 1.
+    // OJO: NO usar 0. postgres.js solo asigna la conexión de sql.begin() cuando
+    // `sent.length < max_pipeline`; con 0 eso nunca se cumple y TODA transacción falla
+    // con un TypeError (las escrituras devolvían "Error interno").
+    ...(isTxPooler ? { max_pipeline: 1 } : {}),
     onnotice: () => {},
   });
 
