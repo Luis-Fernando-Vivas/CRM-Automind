@@ -15,7 +15,7 @@
  *  - Decreto 1377 de 2013 (compilado en el Decreto 1074 de 2015, cap. 25): contenido mínimo de la
  *    política de tratamiento (art. 13) y autorización del titular (art. 5).
  */
-import type { Pais } from "@/lib/country";
+import { COUNTRY_META, type Pais } from "@/lib/country";
 
 export type Severity = "alta" | "media" | "baja";
 export type RiskKind = "legal" | "seguridad" | "comercial";
@@ -214,11 +214,26 @@ const COLOMBIA: Record<string, CountryPart> = {
   },
 };
 
-const BY_COUNTRY: Record<Pais, Record<string, CountryPart>> = { CA: CANADA, CO: COLOMBIA };
+const BY_COUNTRY: Partial<Record<Pais, Record<string, CountryPart>>> = { CA: CANADA, CO: COLOMBIA };
+
+/** Países sin textos propios: mismo hallazgo, sin citar leyes de Canadá ni de Colombia. */
+function genericPart(tag: string, pais: Pais): CountryPart | undefined {
+  const part = CANADA[tag] ?? COLOMBIA[tag];
+  if (!part || tag === "lenta" || tag === "dns_no_resuelve") return part;
+  if (tag === "no_movil") {
+    return { ...part, cites: [], laws: [{ name: "Impacto", text: "Afecta a la conversión y al posicionamiento en buscadores. Comprueba si la normativa local exige accesibilidad web." }] };
+  }
+  return {
+    laws: [{ name: COUNTRY_META[pais].privacyLaw, text: "Comprueba qué exige exactamente en este punto antes de usarlo como argumento." }],
+    pitch: tag.startsWith("sin_politica") ? "Redactamos y publicamos una política de privacidad adaptada a la normativa local." : part.pitch,
+    cites: [],
+  };
+}
 
 export function problemInfo(tag: string, pais: Pais = "CA"): ProblemInfo {
   const base = BASE[tag];
-  const part = BY_COUNTRY[pais][tag] ?? CANADA[tag] ?? COLOMBIA[tag];
+  const own = BY_COUNTRY[pais];
+  const part = own ? (own[tag] ?? CANADA[tag] ?? COLOMBIA[tag]) : genericPart(tag, pais);
   if (base && part) return { ...base, ...part };
   return {
     title: tag.replace(/^otro:/, "").replace(/_/g, " "),
@@ -255,6 +270,9 @@ export const LEAD_TYPE_PITCH: Record<string, { title: string; summary: string; s
 export function leadTypePitch(tipo: string, pais: Pais): { title: string; summary: string } | undefined {
   const p = LEAD_TYPE_PITCH[tipo];
   if (!p) return undefined;
+  if (tipo === "fallo_privacidad" && !BY_COUNTRY[pais]) {
+    return { title: p.title, summary: "La web presenta fallos de privacidad que pueden incumplir la normativa local. Es un riesgo de sanción y de reputación." };
+  }
   return { title: p.title, summary: pais === "CO" && p.summaryCo ? p.summaryCo : p.summary };
 }
 

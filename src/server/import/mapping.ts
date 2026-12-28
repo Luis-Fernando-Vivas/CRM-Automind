@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { COUNTRIES, COUNTRY_META, hasRegionCatalog, isPais, type Pais } from "@/lib/country";
 
-/** Campos canónicos que entiende el importador (las 21 columnas del Excel original). */
+/** Campos canónicos que entiende el importador (las 21 columnas del Excel original y el país). */
 export const CANONICAL_FIELDS = [
-  "provincia", "region", "ciudad", "nombre", "categoria", "tipo_lead", "web", "email", "otros_emails",
+  "pais", "provincia", "region", "ciudad", "nombre", "categoria", "tipo_lead", "web", "email", "otros_emails",
   "telefono", "direccion", "postal", "facebook", "instagram", "n_legales", "problemas", "rastreadores",
   "idioma_web", "lat", "lon", "fuente",
 ] as const;
@@ -11,6 +12,7 @@ export type CanonicalField = (typeof CANONICAL_FIELDS)[number];
 export const REQUIRED_FIELDS: CanonicalField[] = ["nombre"];
 
 export const FIELD_LABELS: Record<CanonicalField, string> = {
+  pais: "País",
   provincia: "Provincia / departamento (código)", region: "Provincia / departamento (nombre)", ciudad: "Ciudad", nombre: "Nombre del negocio",
   categoria: "Categoría (OSM)", tipo_lead: "Tipo de lead", web: "Web", email: "Email", otros_emails: "Otros emails",
   telefono: "Teléfono", direccion: "Dirección", postal: "Código postal", facebook: "Facebook", instagram: "Instagram",
@@ -20,8 +22,9 @@ export const FIELD_LABELS: Record<CanonicalField, string> = {
 
 /** Sinónimos para autodetectar columnas de archivos con otras cabeceras. */
 const SYNONYMS: Record<CanonicalField, string[]> = {
+  pais: ["pais", "country", "country_code", "codigo_pais", "pays"],
   provincia: ["provincia", "province", "prov", "province_code", "state", "depto", "cod_departamento", "codigo_departamento"],
-  region: ["region", "province_name", "nombre_provincia", "departamento", "nombre_departamento"],
+  region: ["region", "province_name", "nombre_provincia", "departamento", "nombre_departamento", "estado"],
   ciudad: ["ciudad", "city", "ville", "municipality", "town"],
   nombre: ["nombre", "name", "business", "business_name", "company", "empresa", "nom"],
   categoria: ["categoria", "category", "categorie", "type", "osm_tag"],
@@ -132,10 +135,40 @@ export function departmentCode(input: unknown): string | null {
   return CO_BY_NAME.get(norm(s).replace(/,/g, "")) ?? CO_BY_NAME.get(norm(s)) ?? null;
 }
 
-export type CountryCode = "CA" | "CO";
+/** Nombres de país en español, inglés y francés → código. */
+const COUNTRY_BY_NAME = new Map<string, Pais>();
+for (const code of COUNTRIES) {
+  COUNTRY_BY_NAME.set(norm(COUNTRY_META[code].name), code);
+  for (const locale of ["es", "en", "fr"]) {
+    const name = new Intl.DisplayNames([locale], { type: "region" }).of(code);
+    if (name) COUNTRY_BY_NAME.set(norm(name), code);
+  }
+}
+for (const [alias, code] of [
+  ["usa", "US"], ["eeuu", "US"], ["ee.uu.", "US"], ["estados_unidos_de_america", "US"], ["united_states_of_america", "US"],
+  ["uk", "GB"], ["inglaterra", "GB"], ["england", "GB"], ["holanda", "NL"], ["mejico", "MX"],
+] as const) COUNTRY_BY_NAME.set(alias, code);
+
+/** Código de país a partir de "MX", "México", "Mexico"… */
+export function countryCode(input: unknown): Pais | null {
+  if (input == null) return null;
+  const s = String(input).trim();
+  const up = s.toUpperCase();
+  return isPais(up) ? up : (COUNTRY_BY_NAME.get(norm(s)) ?? null);
+}
+
+/** Código de los leads sin región identificada. */
+export const NO_REGION = "NA";
+
+/** ¿Falta indicar la provincia? Solo es obligatoria si el país no la admite como texto libre. */
+export function isRegionMissing(m: ColumnMapping): boolean {
+  if (m.columns.provincia || m.columns.region || m.constants.provincia || m.columns.pais) return false;
+  const pais = countryCode(m.constants.pais);
+  return !pais || hasRegionCatalog(pais);
+}
 
 export interface ResolvedRegion {
-  pais: CountryCode;
+  pais: Pais;
   code: string;
   name: string;
 }
@@ -143,23 +176,32 @@ export interface ResolvedRegion {
 /**
  * Resuelve país + provincia/departamento desde las columnas de código y nombre.
  * El país lo decide el propio dato ("CO-ANT", "Antioquia", "ON", "Ontario");
- * `hint` (país fijo elegido en el asistente) solo desempata.
+ * Si `country` viene indicado (columna, valor fijo o formulario) manda sobre el dato. En los países
+ * sin catálogo la región es texto libre y opcional: su nombre sirve también de código.
  */
-export function resolveRegion(codeInput: unknown, nameInput: unknown, hint?: CountryCode | null): ResolvedRegion | null {
+export function resolveRegion(codeInput: unknown, nameInput: unknown, country?: Pais | null): ResolvedRegion | null {
   const tryCa = () => {
     const c = provinceCode(codeInput) ?? provinceCode(nameInput);
     return c ? { pais: "CA" as const, code: c, name: PROVINCES[c] ?? c } : null;
   };
   const tryCo = () => {
     const c = departmentCode(codeInput) ?? departmentCode(nameInput);
-    if (!c && hint === "CO") {
+    if (!c && country === "CO") {
       // Con el país fijado, también valen los códigos cortos sin prefijo ("DC", "NA")
       const up = codeInput == null ? "" : String(codeInput).trim().toUpperCase();
       if (up in CO_DEPARTMENTS) return { pais: "CO" as const, code: up, name: CO_DEPARTMENTS[up]! };
     }
     return c ? { pais: "CO" as const, code: c, name: CO_DEPARTMENTS[c] ?? c } : null;
   };
-  return hint === "CO" ? (tryCo() ?? tryCa()) : (tryCa() ?? tryCo());
+  if (country === "CA") return tryCa();
+  if (country === "CO") return tryCo();
+  if (country) {
+    // Sin comas: los enlaces ?provincia=A,B las usan como separador
+    const clean = (v: unknown) => (v == null ? "" : String(v).replace(/[\s,]+/g, " ").trim().slice(0, 80));
+    const name = clean(nameInput) || clean(codeInput);
+    return name && name !== NO_REGION ? { pais: country, code: name, name } : { pais: country, code: NO_REGION, name: "Sin región" };
+  }
+  return tryCa() ?? tryCo();
 }
 
 /** Nombres válidos de provincia o departamento (para marcar regiones no estándar en el reporte). */

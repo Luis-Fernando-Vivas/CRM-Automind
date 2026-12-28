@@ -70,8 +70,8 @@ CREATE TABLE public.leads (
   fuente                 text NOT NULL UNIQUE,           -- "OSM node/13639844979" (clave de upsert)
 
   -- Ubicación
-  pais                   char(2) NOT NULL DEFAULT 'CA' CONSTRAINT leads_pais_check CHECK (pais IN ('CA', 'CO')),
-  provincia              varchar(3) NOT NULL,
+  pais                   char(2) NOT NULL DEFAULT 'CA' CONSTRAINT leads_pais_check CHECK (pais ~ '^[A-Z]{2}$'),
+  provincia              varchar(80) NOT NULL,
   region                 text NOT NULL,
   ciudad                 text,
   ciudad_origen          public.city_source,
@@ -146,6 +146,7 @@ CREATE TABLE public.leads (
   duplicate_status   public.duplicate_status,
 
   -- Auditoría de importación
+  manual_fields          text[] NOT NULL DEFAULT '{}',
   import_run_id  integer,
   imported_at    timestamptz NOT NULL DEFAULT now(),
   created_at     timestamptz NOT NULL DEFAULT now(),
@@ -299,7 +300,7 @@ ALTER TABLE public.lead_stats ENABLE ROW LEVEL SECURITY;
 
 -- Registro de migraciones (así `npm run db:migrate` no vuelve a aplicar la 0001) ----------
 CREATE TABLE IF NOT EXISTS public._migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
-INSERT INTO public._migrations (name) VALUES ('0001_init.sql'), ('0002_enable_rls.sql'), ('0003_paises.sql'), ('0004_rendimiento.sql') ON CONFLICT DO NOTHING;
+INSERT INTO public._migrations (name) VALUES ('0001_init.sql'), ('0002_enable_rls.sql'), ('0003_paises.sql'), ('0004_rendimiento.sql'), ('0005_jsonb_doble_codificado.sql'), ('0006_otros_paises.sql') ON CONFLICT DO NOTHING;
 
 -- =============================================================================
 -- Seguridad: Row Level Security

@@ -5,7 +5,7 @@ import { geoArea, geoConicConformal, geoMercator, geoPath } from "d3-geo";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/primitives";
-import { COUNTRY_META, type Pais } from "@/lib/country";
+import { type CatalogPais, COUNTRY_META } from "@/lib/country";
 import { cn, nf } from "@/lib/utils";
 
 interface ProvinceFeature {
@@ -67,14 +67,14 @@ function classOf(value: number, b: number[]): number {
 
 const H = 440;
 
-const GEO: Record<Pais, { url: string; projection: () => ReturnType<typeof geoConicConformal> | ReturnType<typeof geoMercator> }> = {
+const GEO: Record<CatalogPais, { url: string; projection: () => ReturnType<typeof geoConicConformal> | ReturnType<typeof geoMercator> }> = {
   CA: { url: "/geo/canada-provinces.json", projection: () => geoConicConformal().parallels([49, 77]).rotate([96, 0]) },
   // Cerca del ecuador Mercator apenas deforma; San Andrés va ampliado en el propio GeoJSON
   CO: { url: "/geo/colombia-departamentos.json", projection: () => geoMercator() },
 };
 
 /** Mapa coroplético secuencial por provincia o departamento (un tono, claro→oscuro; en oscuro el ancla se invierte). */
-export function RegionMap({ pais, values, metricLabel }: { pais: Pais; values: ProvinceValue[]; metricLabel: string }) {
+export function RegionMap({ pais, values, metricLabel }: { pais: CatalogPais; values: ProvinceValue[]; metricLabel: string }) {
   const meta = COUNTRY_META[pais];
   const router = useRouter();
   const wrap = useRef<HTMLDivElement>(null);

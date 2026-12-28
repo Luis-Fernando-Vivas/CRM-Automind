@@ -149,7 +149,7 @@ export const COLUMNS: ColumnDef<LeadListRow>[] = [
           ) : (
             <span className="text-fg-subtle">—</span>
           )}
-          <span className="shrink-0 font-mono text-[12px] text-fg-subtle">{r.provincia}</span>
+          <span className="max-w-24 shrink-0 truncate font-mono text-[12px] text-fg-subtle" title={r.region}>{r.provincia}</span>
         </div>
       );
     },

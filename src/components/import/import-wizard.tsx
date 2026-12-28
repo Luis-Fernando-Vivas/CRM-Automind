@@ -7,14 +7,17 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/primitives";
+import { useCountry } from "@/components/app/country-context";
+import { COUNTRIES, COUNTRY_META, hasRegionCatalog } from "@/lib/country";
 import { api, cn, nf } from "@/lib/utils";
-import { CANONICAL_FIELDS, CO_DEPARTMENTS, type CanonicalField, type ColumnMapping, FIELD_LABELS, PROVINCES } from "@/server/import/mapping";
+import { CANONICAL_FIELDS, CO_DEPARTMENTS, type CanonicalField, type ColumnMapping, FIELD_LABELS, isRegionMissing, PROVINCES } from "@/server/import/mapping";
 import type { ImportReport } from "@/server/import/importer";
 import type { UploadPreview } from "@/server/import/jobs";
 
 const REQUIRED: CanonicalField[] = ["nombre"];
 /** Campos que admiten un valor fijo si el archivo no los trae. */
 const CONSTANT_FIELDS: Partial<Record<CanonicalField, { label: string; options?: { value: string; label: string }[] }>> = {
+  pais: { label: "País fijo", options: COUNTRIES.map((c) => ({ value: c, label: COUNTRY_META[c].name })) },
   provincia: {
     label: "Provincia o departamento fijo",
     options: [
@@ -57,6 +60,7 @@ const NONE = "";
 
 export function ImportWizard() {
   const router = useRouter();
+  const { pais } = useCountry();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -83,7 +87,9 @@ export function ImportWizard() {
       const body = (await res.json()) as UploadPreview & { error?: string };
       if (!res.ok) throw new Error(body.error ?? "No se pudo subir el archivo");
       setPreview(body);
-      setMapping(body.mapping);
+      // Canadá y Colombia se deducen de la provincia; los demás países hay que fijarlos
+      const fixCountry = !body.mapping.columns.pais && !body.mapping.constants.pais && !hasRegionCatalog(pais);
+      setMapping(fixCountry ? { ...body.mapping, constants: { ...body.mapping.constants, pais } } : body.mapping);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -210,7 +216,7 @@ export function ImportWizard() {
   if (preview && mapping) {
     const mapped = CANONICAL_FIELDS.filter((f) => mapping.columns[f]).length;
     const missingRequired = REQUIRED.filter((f) => !mapping.columns[f]);
-    const missingProvince = !mapping.columns.provincia && !mapping.columns.region && !mapping.constants.provincia;
+    const missingProvince = isRegionMissing(mapping);
     const usedHeaders = new Set(Object.values(mapping.columns).filter(Boolean));
     const setCol = (f: CanonicalField, h: string) => setMapping({ ...mapping, columns: { ...mapping.columns, [f]: h || null } });
     const setConst = (f: CanonicalField, v: string) => {

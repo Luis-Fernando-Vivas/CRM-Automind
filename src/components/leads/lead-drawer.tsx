@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { Ban, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Facebook, Globe, Instagram, Mail, Phone, ShieldCheck, X } from "lucide-react";
+import { Ban, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Facebook, Globe, Instagram, Mail, Pencil, Phone, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
@@ -15,6 +15,7 @@ import { formatPhone } from "@/lib/parsers/phone";
 import { motionEnter, motionMenu } from "@/lib/motion";
 import { api, cn, initials, relativeTime } from "@/lib/utils";
 import { type ActivityRow, ActivityPanel } from "./activity-panel";
+import { EditLeadDialog } from "./edit-lead-dialog";
 import { LeadTypeBadge, ScoreBadge, StagePill } from "./cells";
 import { CITY_SOURCE_LABEL, IDIOMA_LABEL } from "./labels";
 import { MiniMap } from "./mini-map";
@@ -39,6 +40,7 @@ interface LeadDetail {
     lon: number | null;
     categoria_label: string;
     categoria_raw: string | null;
+    categoria_valor: string | null;
     macro_categoria: string;
     tipo_lead: string;
     web: string | null;
@@ -47,6 +49,8 @@ interface LeadDetail {
     telefono_e164: string | null;
     telefono_raw: string | null;
     telefono_ext: string | null;
+    facebook_raw: string | null;
+    instagram_raw: string | null;
     telefonos_extra: string[];
     facebook_url: string | null;
     instagram_url: string | null;
@@ -204,17 +208,20 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
   const { data: facets } = useFacets();
   const { data, isLoading, error } = useQuery({ queryKey: ["lead", leadId], queryFn: () => api<LeadDetail>(`/api/leads/${leadId}`) });
   const [lostFor, setLostFor] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = (e.target as HTMLElement).closest("input,textarea,[contenteditable]");
+      // Con el formulario de edición abierto, Esc cierra solo el formulario
+      if (editing) return;
       if (e.key === "Escape" && !document.querySelector("[data-radix-popper-content-wrapper]")) onClose();
       if (!typing && (e.key === "ArrowDown" || e.key === "j") && e.altKey) onNavigate(1);
       if (!typing && (e.key === "ArrowUp" || e.key === "k") && e.altKey) onNavigate(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, onNavigate]);
+  }, [onClose, onNavigate, editing]);
 
   const patch = useMutation({
     mutationFn: (p: Record<string, unknown>) => api(`/api/leads/${leadId}`, { method: "PATCH", json: p }),
@@ -344,6 +351,11 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
               <a href={l.instagram_url} target="_blank" rel="noreferrer">
                 <Instagram />
               </a>
+            </Button>
+          )}
+          {canEdit && (
+            <Button size="sm" className="ml-auto" onClick={() => setEditing(true)}>
+              <Pencil /> Editar datos
             </Button>
           )}
         </div>
@@ -484,6 +496,7 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
                 )}
               </Field>
               <Field label={COUNTRY_META[l.pais]?.region ?? "Provincia"}>{l.region}</Field>
+              <Field label="País">{COUNTRY_META[l.pais]?.name ?? l.pais}</Field>
               <Field label="Código postal" copy={l.postal}>{l.postal ?? l.postal_raw}</Field>
               <div className="mt-2">
                 <MiniMap lat={l.lat} lon={l.lon} label={l.nombre} />
@@ -526,6 +539,7 @@ function DrawerBody({ leadId, onClose, onNavigate }: { leadId: number; onClose: 
         )}
       </div>
 
+      {editing && l && <EditLeadDialog lead={l} onClose={() => setEditing(false)} />}
       <LostReasonDialog
         open={lostFor != null}
         onCancel={() => setLostFor(null)}

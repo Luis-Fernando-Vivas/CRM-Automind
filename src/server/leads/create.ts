@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { Pais } from "@/lib/country";
+import { COUNTRIES, type Pais } from "@/lib/country";
 import { buildScoreSql, LEAD_TYPES } from "@/lib/scoring";
 import { HttpError } from "@/server/auth/guard";
 import type { SessionUser } from "@/server/auth/session";
@@ -13,7 +13,10 @@ const opt = (max: number) => z.string().trim().max(max).optional().transform((v)
 
 export const leadCreateSchema = z.object({
   nombre: z.string().trim().min(1, "El nombre es obligatorio").max(200),
-  provincia: z.string().trim().min(1, "Indica la provincia o el departamento").max(5),
+  /** Por defecto, el país activo. */
+  pais: z.enum(COUNTRIES as [Pais, ...Pais[]]).optional(),
+  /** Código (Canadá y Colombia) o nombre libre y opcional (resto de países). */
+  provincia: opt(80),
   ciudad: opt(120),
   direccion: opt(300),
   postal: opt(20),
@@ -52,8 +55,8 @@ export type CreateLeadResult =
 export async function createLead(input: LeadCreateInput, user: SessionUser, pais: Pais): Promise<CreateLeadResult> {
   const result = transformRow({
     nombre: input.nombre,
-    // Prefijo "CO-" para que el código resuelva siempre al país activo
-    provincia: pais === "CO" ? `CO-${input.provincia}` : input.provincia,
+    pais,
+    provincia: input.provincia,
     ciudad: input.ciudad,
     direccion: input.direccion,
     postal: input.postal,
@@ -68,7 +71,6 @@ export async function createLead(input: LeadCreateInput, user: SessionUser, pais
   });
   if (!result.ok) throw new HttpError(400, result.issues.find((i) => i.level === "error")?.message ?? "Datos no válidos");
   const row = result.row;
-  if (row.pais !== pais) throw new HttpError(400, "La región no pertenece al país activo");
 
   // El tipo inferido no es un aviso para el usuario: es el comportamiento esperado del alta manual
   const warnings = result.issues.filter((i) => i.level === "warning" && i.field !== "tipo_lead" && i.field !== "fuente").map((i) => i.message);

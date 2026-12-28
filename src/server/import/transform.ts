@@ -9,12 +9,12 @@ import { parsePhone } from "@/lib/parsers/phone";
 import { parseProblems, parseTrackers } from "@/lib/parsers/problems";
 import { resolveSocials } from "@/lib/parsers/social";
 import { LEAD_TYPES, type LeadType } from "@/lib/scoring";
-import { COUNTRY_META } from "@/lib/country";
-import { type CanonicalField, resolveRegion } from "./mapping";
+import { COUNTRY_META, type Pais } from "@/lib/country";
+import { type CanonicalField, countryCode, resolveRegion } from "./mapping";
 
 export interface LeadRow {
   fuente: string;
-  pais: "CA" | "CO";
+  pais: Pais;
   provincia: string;
   region: string;
   ciudad: string | null;
@@ -105,8 +105,12 @@ export function transformRow(input: Partial<Record<CanonicalField, unknown>>): T
   const nombre = cleanString(input.nombre);
   if (!nombre) return fail("nombre", "Fila sin nombre de negocio");
 
-  const loc = resolveRegion(input.provincia, input.region);
-  if (!loc) return fail("provincia", `Provincia o departamento no reconocido: "${String(input.provincia ?? input.region ?? "")}"`);
+  const paisRaw = cleanString(input.pais);
+  const paisFijo = countryCode(paisRaw);
+  if (paisRaw && !paisFijo) return fail("pais", `País no reconocido: "${paisRaw}"`);
+  const loc = resolveRegion(input.provincia, input.region, paisFijo);
+  const locRaw = cleanString(input.provincia) ?? cleanString(input.region);
+  if (!loc) return fail("provincia", locRaw ? `Provincia o departamento no reconocido: "${locRaw}"` : "Falta la provincia o el departamento");
   const { pais, code: provincia, name: region } = loc;
   const country = COUNTRY_META[pais];
 

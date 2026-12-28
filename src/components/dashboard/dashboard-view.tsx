@@ -10,7 +10,7 @@ import { LEAD_TYPE_META, problemFull } from "@/components/leads/labels";
 import { useUsers } from "@/components/leads/use-leads";
 import { Button } from "@/components/ui/button";
 import { Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Skeleton } from "@/components/ui/primitives";
-import { formatMoney } from "@/lib/country";
+import { formatMoney, hasRegionCatalog } from "@/lib/country";
 import { api, cn, nf } from "@/lib/utils";
 import type { DashboardData } from "@/server/dashboard";
 
@@ -72,6 +72,7 @@ export function DashboardView() {
 
   const crmEmpty = !!d && d.weekly.every((w) => w.contactos === 0 && w.entradas === 0) && d.funnel.every((f) => f.count === 0);
   const provinceValues = (d?.provinces ?? []).map((pr) => ({ code: pr.code, name: pr.name, value: pr[metric] }));
+  const regionBars = provinceValues.map((v) => ({ key: v.code, label: v.name, value: v.value, href: `/leads?provincia=${encodeURIComponent(v.code)}` }));
   const metricLabel = METRICS.find((m) => m.id === metric)!.label;
 
   return (
@@ -199,9 +200,9 @@ export function DashboardView() {
         {/* Mapa + ranking por provincia / departamento */}
         <div className="grid gap-3 xl:grid-cols-3">
           <ChartCard
-            className="xl:col-span-2"
+            className={hasRegionCatalog(pais) ? "xl:col-span-2" : "xl:col-span-3"}
             title={`Leads por ${meta.region.toLowerCase()}`}
-            subtitle={pais === "CO" ? "Pulsa un departamento para abrir sus leads" : "Pulsa una provincia para abrir sus leads"}
+            subtitle={`Pulsa para abrir los leads de cada ${meta.region.toLowerCase()}`}
             actions={
               <div role="radiogroup" aria-label="Métrica del mapa" className="flex flex-wrap items-center rounded-lg border border-border p-0.5">
                 {METRICS.map((m) => (
@@ -219,11 +220,14 @@ export function DashboardView() {
             }
             table={d && <DataTable head={[meta.region, "Leads", "Fallo privacidad", "Con email o teléfono", "En pipeline"]} align={["left", "right", "right", "right", "right"]} rows={d.provinces.map((pr) => [pr.name, pr.total, pr.fallo, pr.contactables, pr.en_pipeline])} />}
           >
-            {d ? <RegionMap pais={pais} values={provinceValues} metricLabel={metricLabel} /> : <Skeleton className="h-[440px] w-full" />}
+            {!d ? <Skeleton className="h-[440px] w-full" /> : hasRegionCatalog(pais) ? <RegionMap pais={pais} values={provinceValues} metricLabel={metricLabel} /> : <RankedBars items={regionBars} max={20} />}
           </ChartCard>
-          <ChartCard title={pais === "CO" ? "Ranking por departamento" : "Ranking provincial"} subtitle={metricLabel}>
-            {d ? <RankedBars items={provinceValues.map((v) => ({ key: v.code, label: v.name, value: v.value, href: `/leads?provincia=${v.code}` }))} max={9} /> : <Skeleton className="h-80 w-full" />}
-          </ChartCard>
+          {/* Sin mapa propio, el ranking ocupa toda la fila */}
+          {hasRegionCatalog(pais) && (
+            <ChartCard title={`Ranking por ${meta.region.toLowerCase()}`} subtitle={metricLabel}>
+              {d ? <RankedBars items={regionBars} max={9} /> : <Skeleton className="h-80 w-full" />}
+            </ChartCard>
+          )}
         </div>
 
         {/* Base de leads */}

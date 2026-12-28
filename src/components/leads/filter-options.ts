@@ -15,7 +15,7 @@ export function optionsFor(field: FilterField, facets: Facets | undefined): Opti
   if (!facets) return [];
   switch (field) {
     case "provincia":
-      return facets.provincia.map((f) => ({ value: f.value, label: f.label, hint: f.value, count: f.count }));
+      return facets.provincia.map((f) => ({ value: f.value, label: f.label, hint: f.value === f.label ? undefined : f.value, count: f.count }));
     case "ciudad":
       return facets.ciudad.map((f) => ({ value: f.value, label: f.label, hint: (f as { provincia?: string }).provincia, count: f.count }));
     case "macro_categoria":

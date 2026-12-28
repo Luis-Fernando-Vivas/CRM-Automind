@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ADMINS, handler, HttpError, requireUser } from "@/server/auth/guard";
 import { saveMapping, startImport } from "@/server/import/jobs";
-import { columnMappingSchema } from "@/server/import/mapping";
+import { columnMappingSchema, isRegionMissing } from "@/server/import/mapping";
 
 export const runtime = "nodejs";
 
@@ -17,7 +17,7 @@ export const POST = handler(async (req: Request) => {
   const user = await requireUser(ADMINS);
   const body = schema.parse(await req.json());
   if (!body.mapping.columns.nombre) throw new HttpError(400, "Asigna la columna con el nombre del negocio");
-  if (!body.mapping.columns.provincia && !body.mapping.columns.region && !body.mapping.constants.provincia) {
+  if (isRegionMissing(body.mapping)) {
     throw new HttpError(400, "Asigna la provincia (columna o valor fijo)");
   }
   if (body.saveAs) await saveMapping(body.saveAs, body.mapping);

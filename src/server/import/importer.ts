@@ -76,7 +76,8 @@ export interface ImportReport {
 }
 
 const UPDATE_SET = LEAD_ROW_COLUMNS.filter((c) => c !== "fuente")
-  .map((c) => `${c} = EXCLUDED.${c}`)
+  // Lo corregido a mano en la ficha prevalece sobre el archivo
+  .map((c) => `${c} = CASE WHEN '${c}' = ANY(leads.manual_fields) THEN leads.${c} ELSE EXCLUDED.${c} END`)
   .concat(["import_run_id = EXCLUDED.import_run_id", "imported_at = now()"])
   .join(", ");
 

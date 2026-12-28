@@ -1,4 +1,5 @@
-/** Normalización de email, lista de emails, web y código postal (Canadá y Colombia). */
+/** Normalización de email, lista de emails, web y código postal. */
+import type { Pais } from "@/lib/country";
 
 const EMAIL_RE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 
@@ -76,17 +77,19 @@ function fixPositions(s: string): string {
 
 /** Colombia: código postal de 6 dígitos (2 departamento + 2 zona + 2 distrito). No tiene FSA. */
 function parseColombianPostal(original: string): ParsedPostal {
-  const first = (original.split(/[;,]/)[0] ?? "").replace(/D/g, "");
+  const first = (original.split(/[;,]/)[0] ?? "").replace(/\D/g, "");
   if (first.length === 6) return { raw: original, postal: first, fsa: null };
-  const embedded = original.match(/(?<!d)(d{6})(?!d)/);
+  const embedded = original.match(/(?<!\d)(\d{6})(?!\d)/);
   return { raw: original, postal: embedded?.[1] ?? null, fsa: null };
 }
 
-export function parsePostal(raw: unknown, country: "CA" | "CO" = "CA"): ParsedPostal {
+export function parsePostal(raw: unknown, country: Pais = "CA"): ParsedPostal {
   if (raw == null) return { raw: null, postal: null, fsa: null };
   const original = String(raw).trim();
   if (!original) return { raw: null, postal: null, fsa: null };
   if (country === "CO") return parseColombianPostal(original);
+  // Resto de países: cada uno tiene su formato, se guarda tal cual (sin FSA)
+  if (country !== "CA") return { raw: original, postal: original.toUpperCase().slice(0, 20), fsa: null };
 
   const first = original.split(/[;,]/)[0] ?? "";
   // Quita prefijo de provincia ("AB T0H 1M0") y todo lo que no sea alfanumérico

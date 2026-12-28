@@ -65,7 +65,7 @@ export default function LoginPage() {
         </div>
         <div className="rounded-2xl border border-border bg-surface p-6 shadow-md">
           <h1 className="text-[20px] font-medium">Iniciar sesión</h1>
-          <p className="mb-6 mt-1 text-[14px] text-fg-muted">CRM de prospección de negocios en Canadá y Colombia</p>
+          <p className="mb-6 mt-1 text-[14px] text-fg-muted">CRM de prospección de negocios en Canadá y otros países</p>
           <Suspense>
             <LoginForm />
           </Suspense>

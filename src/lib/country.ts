@@ -1,23 +1,79 @@
 /**
  * Países que gestiona el CRM. Cada lead pertenece a uno (`leads.pais`) y toda la interfaz
  * trabaja sobre el país activo, que se guarda en una cookie (cualquier usuario puede cambiarlo).
+ *
+ * Canadá tiene su propia sección; el resto se elige dentro de "Otros". Canadá y Colombia traen
+ * catálogo de regiones, mapa y textos legales propios; en los demás la región es texto libre.
  */
 
-export const COUNTRIES = ["CA", "CO"] as const;
-export type Pais = (typeof COUNTRIES)[number];
+type Bounds = [[number, number], [number, number]];
+type RegionKind = "Provincia" | "Departamento" | "Estado" | "Región";
+
+/** nombre, moneda, zona horaria, región, [oeste, sur, este, norte], ley de privacidad */
+type Row = readonly [string, string, string, RegionKind, readonly [number, number, number, number], string?];
+
+const GDPR = "RGPD";
+
+/** Para añadir un país basta con una fila más. */
+const OTHERS = {
+  DE: ["Alemania", "EUR", "Europe/Berlin", "Estado", [5.8, 47.2, 15.1, 55.1], GDPR],
+  AR: ["Argentina", "ARS", "America/Argentina/Buenos_Aires", "Provincia", [-73.6, -55.1, -53.6, -21.8], "Ley 25.326"],
+  AU: ["Australia", "AUD", "Australia/Sydney", "Estado", [112.9, -43.7, 153.7, -10.6], "Privacy Act 1988"],
+  AT: ["Austria", "EUR", "Europe/Vienna", "Estado", [9.5, 46.3, 17.2, 49.1], GDPR],
+  BE: ["Bélgica", "EUR", "Europe/Brussels", "Provincia", [2.5, 49.4, 6.5, 51.6], GDPR],
+  BO: ["Bolivia", "BOB", "America/La_Paz", "Departamento", [-69.7, -22.9, -57.4, -9.6]],
+  BR: ["Brasil", "BRL", "America/Sao_Paulo", "Estado", [-74, -33.8, -34.7, 5.3], "LGPD"],
+  CL: ["Chile", "CLP", "America/Santiago", "Región", [-75.7, -55.9, -66.4, -17.5], "Ley 19.628"],
+  CR: ["Costa Rica", "CRC", "America/Costa_Rica", "Provincia", [-86, 8, -82.5, 11.3], "Ley 8968"],
+  CU: ["Cuba", "CUP", "America/Havana", "Provincia", [-85, 19.8, -74.1, 23.3]],
+  DK: ["Dinamarca", "DKK", "Europe/Copenhagen", "Región", [8, 54.5, 15.2, 57.8], GDPR],
+  EC: ["Ecuador", "USD", "America/Guayaquil", "Provincia", [-81.1, -5.1, -75.2, 1.5], "LOPDP"],
+  SV: ["El Salvador", "USD", "America/El_Salvador", "Departamento", [-90.2, 13.1, -87.7, 14.5]],
+  AE: ["Emiratos Árabes Unidos", "AED", "Asia/Dubai", "Región", [51.5, 22.6, 56.4, 26.1]],
+  ES: ["España", "EUR", "Europe/Madrid", "Provincia", [-9.4, 35.9, 4.4, 43.8], "RGPD y LOPDGDD"],
+  US: ["Estados Unidos", "USD", "America/New_York", "Estado", [-125, 24.4, -66.9, 49.4]],
+  FI: ["Finlandia", "EUR", "Europe/Helsinki", "Región", [20.5, 59.7, 31.6, 70.1], GDPR],
+  FR: ["Francia", "EUR", "Europe/Paris", "Región", [-5.2, 41.3, 9.6, 51.1], GDPR],
+  GR: ["Grecia", "EUR", "Europe/Athens", "Región", [19.3, 34.8, 28.3, 41.8], GDPR],
+  GT: ["Guatemala", "GTQ", "America/Guatemala", "Departamento", [-92.3, 13.7, -88.2, 17.9]],
+  HN: ["Honduras", "HNL", "America/Tegucigalpa", "Departamento", [-89.4, 12.9, -83.1, 16.6]],
+  IN: ["India", "INR", "Asia/Kolkata", "Estado", [68.1, 6.7, 97.4, 35.6]],
+  IE: ["Irlanda", "EUR", "Europe/Dublin", "Región", [-10.7, 51.4, -5.9, 55.5], GDPR],
+  IT: ["Italia", "EUR", "Europe/Rome", "Región", [6.6, 35.4, 18.6, 47.1], GDPR],
+  JP: ["Japón", "JPY", "Asia/Tokyo", "Región", [128, 30, 146, 45.6]],
+  MA: ["Marruecos", "MAD", "Africa/Casablanca", "Región", [-13.2, 27.6, -1, 36]],
+  MX: ["México", "MXN", "America/Mexico_City", "Estado", [-117.2, 14.5, -86.7, 32.8], "LFPDPPP"],
+  NI: ["Nicaragua", "NIO", "America/Managua", "Departamento", [-87.7, 10.7, -82.6, 15.1]],
+  NO: ["Noruega", "NOK", "Europe/Oslo", "Región", [4.5, 57.9, 31.2, 71.2], GDPR],
+  NZ: ["Nueva Zelanda", "NZD", "Pacific/Auckland", "Región", [166.3, -47.4, 178.6, -34.3], "Privacy Act 2020"],
+  NL: ["Países Bajos", "EUR", "Europe/Amsterdam", "Provincia", [3.3, 50.7, 7.3, 53.6], GDPR],
+  PA: ["Panamá", "USD", "America/Panama", "Provincia", [-83.1, 7.2, -77.1, 9.7], "Ley 81 de 2019"],
+  PY: ["Paraguay", "PYG", "America/Asuncion", "Departamento", [-62.7, -27.7, -54.2, -19.2]],
+  PE: ["Perú", "PEN", "America/Lima", "Departamento", [-81.4, -18.4, -68.6, 0], "Ley 29733"],
+  PL: ["Polonia", "PLN", "Europe/Warsaw", "Región", [14.1, 49, 24.2, 54.9], GDPR],
+  PT: ["Portugal", "EUR", "Europe/Lisbon", "Región", [-9.6, 36.9, -6.2, 42.2], GDPR],
+  PR: ["Puerto Rico", "USD", "America/Puerto_Rico", "Región", [-67.3, 17.9, -65.2, 18.6]],
+  GB: ["Reino Unido", "GBP", "Europe/London", "Región", [-8.7, 49.8, 1.8, 60.9], "UK GDPR"],
+  DO: ["República Dominicana", "DOP", "America/Santo_Domingo", "Provincia", [-72.1, 17.5, -68.3, 20], "Ley 172-13"],
+  SE: ["Suecia", "SEK", "Europe/Stockholm", "Región", [11, 55.3, 24.2, 69.1], GDPR],
+  CH: ["Suiza", "CHF", "Europe/Zurich", "Región", [5.9, 45.8, 10.5, 47.8], "nLPD"],
+  UY: ["Uruguay", "UYU", "America/Montevideo", "Departamento", [-58.5, -35, -53.1, -30.1], "Ley 18.331"],
+  VE: ["Venezuela", "VES", "America/Caracas", "Estado", [-73.4, 0.6, -59.8, 12.2]],
+} as const satisfies Record<string, Row>;
+
+/** Países con catálogo de regiones, mapa y textos legales propios. */
+export type CatalogPais = "CA" | "CO";
+export type Pais = CatalogPais | keyof typeof OTHERS;
 
 export const PAIS_COOKIE = "am_pais";
 export const DEFAULT_PAIS: Pais = "CA";
-
-export function parsePais(v: unknown): Pais {
-  const s = typeof v === "string" ? v.trim().toUpperCase() : "";
-  return (COUNTRIES as readonly string[]).includes(s) ? (s as Pais) : DEFAULT_PAIS;
-}
+/** País que abre "Otros" la primera vez (es el que ya tiene leads importados). */
+export const DEFAULT_OTHER: Pais = "CO";
 
 export interface CountryMeta {
   code: Pais;
   name: string;
-  /** "Provincia" / "Departamento" */
+  /** "Provincia" / "Departamento" / "Estado" / "Región" */
   region: string;
   regionPlural: string;
   /** Zona horaria de referencia para "hoy" en el tablero. */
@@ -25,7 +81,7 @@ export interface CountryMeta {
   currency: string;
   currencyLocale: string;
   /** Encuadre inicial del mapa: [[oeste, sur], [este, norte]] */
-  bounds: [[number, number], [number, number]];
+  bounds: Bounds;
   /** Coordenadas plausibles; fuera de ellas se descartan al importar. */
   latRange: [number, number];
   lonRange: [number, number];
@@ -37,7 +93,28 @@ export interface CountryMeta {
   contactNote?: string;
 }
 
-export const COUNTRY_META: Record<Pais, CountryMeta> = {
+const PLURAL: Record<RegionKind, string> = { Provincia: "Provincias", Departamento: "Departamentos", Estado: "Estados", "Región": "Regiones" };
+
+function fromRow(code: string, [name, currency, tz, region, [w, s, e, n], privacyLaw]: Row): CountryMeta {
+  return {
+    code: code as Pais,
+    name,
+    region,
+    regionPlural: PLURAL[region],
+    tz,
+    currency,
+    currencyLocale: `es-${code}`,
+    bounds: [[w, s], [e, n]],
+    // El encuadre es aproximado (deja fuera islas y territorios): no sirve para descartar coordenadas
+    latRange: [-90, 90],
+    lonRange: [-180, 180],
+    privacyLaw: privacyLaw ?? "Normativa local de protección de datos",
+    contactLaw: "normativa local",
+  };
+}
+
+export const COUNTRY_META = {
+  ...Object.fromEntries(Object.entries(OTHERS).map(([code, row]) => [code, fromRow(code, row)])),
   CA: {
     code: "CA",
     name: "Canadá",
@@ -74,7 +151,24 @@ export const COUNTRY_META: Record<Pais, CountryMeta> = {
     contactLaw: "Ley 2300",
     contactNote: "La Ley 2300 de 2023 limita el contacto comercial a lunes–viernes de 7:00 a 19:00 y sábados de 8:00 a 15:00; nunca domingos ni festivos.",
   },
-};
+} as Record<Pais, CountryMeta>;
+
+/** Todos los países: Canadá primero y el resto por orden alfabético. */
+export const OTHER_COUNTRIES = (Object.keys(COUNTRY_META) as Pais[])
+  .filter((c) => c !== "CA")
+  .sort((a, b) => COUNTRY_META[a].name.localeCompare(COUNTRY_META[b].name, "es"));
+export const COUNTRIES: Pais[] = ["CA", ...OTHER_COUNTRIES];
+
+export function isPais(v: unknown): v is Pais {
+  return typeof v === "string" && Object.hasOwn(COUNTRY_META, v);
+}
+
+export function parsePais(v: unknown): Pais {
+  const s = typeof v === "string" ? v.trim().toUpperCase() : "";
+  return isPais(s) ? s : DEFAULT_PAIS;
+}
+
+export const hasRegionCatalog = (p: Pais): p is CatalogPais => p === "CA" || p === "CO";
 
 export const countryMeta = (p: Pais) => COUNTRY_META[p];
 

@@ -26,7 +26,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ScoreBadge } from "@/components/leads/cells";
 import { useDebounced } from "@/components/leads/use-leads";
 import { Kbd } from "@/components/ui/primitives";
-import { COUNTRIES, COUNTRY_META, type Pais } from "@/lib/country";
+import { COUNTRIES, COUNTRY_META, DEFAULT_OTHER, type Pais } from "@/lib/country";
 import type { LeadFilter } from "@/lib/leads/filters";
 import { api } from "@/lib/utils";
 import type { LeadListRow } from "@/server/leads/queries";
@@ -265,7 +265,8 @@ export function CommandCenter() {
                 </Group>
 
                 <Group heading="Acciones">
-                  {COUNTRIES.filter((c) => c !== pais).map((c) => (
+                  {/* La lista completa solo aparece al buscar */}
+                  {COUNTRIES.filter((c) => c !== pais && (search.trim() || c === "CA" || c === DEFAULT_OTHER)).map((c) => (
                     <Item key={c} value={`pais cambiar a ${COUNTRY_META[c].name}`} icon={<Globe2 />} onSelect={() => run(() => setPais(c))}>
                       Cambiar a {COUNTRY_META[c].name}
                       <span className="ml-2 text-[12px] text-fg-subtle">ahora: {meta.name}</span>

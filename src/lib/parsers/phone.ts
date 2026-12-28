@@ -1,4 +1,5 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
+import type { Pais } from "@/lib/country";
 
 export interface ParsedPhone {
   /** Valor original tal cual venía en el Excel. */
@@ -34,7 +35,7 @@ function colombianCandidate(s: string, digits: string): string | null {
   return d.length >= 8 ? `+57${d}` : null;
 }
 
-function normalizeOne(part: string, country: "CA" | "CO" = "CA"): { e164: string; ext: string | null } | null {
+function normalizeOne(part: string, country: Pais = "CA"): { e164: string; ext: string | null } | null {
   let s = part.trim();
   if (!s) return null;
   // "+1-604-931-2008 ext. 102" / "x15" / "poste 3"
@@ -53,6 +54,11 @@ function normalizeOne(part: string, country: "CA" | "CO" = "CA"): { e164: string
     if (!pn || !pn.isPossible()) return null;
     return { e164: pn.number, ext: ext ?? pn.ext ?? null };
   }
+  if (country !== "CA" && country !== "CO") {
+    const pn = parsePhoneNumberFromString(s, country);
+    if (!pn || !pn.isPossible()) return null;
+    return { e164: pn.number, ext: ext ?? pn.ext ?? null };
+  }
   // Números norteamericanos sin prefijo internacional: 10 dígitos o 11 empezando por 1
   let candidate = s;
   if (!s.trim().startsWith("+")) {
@@ -67,7 +73,7 @@ function normalizeOne(part: string, country: "CA" | "CO" = "CA"): { e164: string
   return { e164: pn.number, ext: ext ?? pn.ext ?? null };
 }
 
-export function parsePhone(raw: unknown, country: "CA" | "CO" = "CA"): ParsedPhone {
+export function parsePhone(raw: unknown, country: Pais = "CA"): ParsedPhone {
   const str = raw == null ? "" : String(raw).trim();
   if (!str) return { raw: null, e164: null, extension: null, extra: [] };
 
@@ -85,12 +91,12 @@ export function parsePhone(raw: unknown, country: "CA" | "CO" = "CA"): ParsedPho
   };
 }
 
-/** Formato legible norteamericano para la UI: +1 (403) 229-2330 */
+/** Formato legible para la UI: +1 (403) 229-2330, +57 320 920 5921, +34 912 34 56 78 */
 export function formatPhone(e164: string | null | undefined): string {
   if (!e164) return "";
   const m = e164.match(/^\+1(\d{3})(\d{3})(\d{4})$/);
   if (m) return `+1 (${m[1]}) ${m[2]}-${m[3]}`;
   const co = e164.match(/^\+57(\d{3})(\d{3})(\d{4})$/);
   if (co) return `+57 ${co[1]} ${co[2]} ${co[3]}`;
-  return e164;
+  return parsePhoneNumberFromString(e164)?.formatInternational() ?? e164;
 }

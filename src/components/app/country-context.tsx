@@ -1,9 +1,12 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, Fragment, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
-import { COUNTRIES, COUNTRY_META, type CountryMeta, PAIS_COOKIE, type Pais } from "@/lib/country";
+import { OptionList } from "@/components/leads/option-list";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
+import { COUNTRIES, COUNTRY_META, type CountryMeta, DEFAULT_OTHER, isPais, OTHER_COUNTRIES, PAIS_COOKIE, type Pais } from "@/lib/country";
 import { cn } from "@/lib/utils";
 
 interface CountryState {
@@ -53,39 +56,93 @@ export function useCountry(): CountryState {
   return c;
 }
 
-/** Selector Canadá / Colombia de la barra lateral. */
+const LAST_OTHER_KEY = "am:otro-pais";
+
+/** Último país elegido dentro de "Otros" en este navegador. */
+function lastOther(): Pais {
+  try {
+    const v = localStorage.getItem(LAST_OTHER_KEY);
+    if (isPais(v) && v !== "CA") return v;
+  } catch {}
+  return DEFAULT_OTHER;
+}
+
+/** Selector de la barra lateral: Canadá u Otros y, dentro de Otros, el país. */
 export function CountrySwitcher({ collapsed }: { collapsed?: boolean }) {
-  const { pais, setPais } = useCountry();
+  const { pais, meta, setPais } = useCountry();
+  const [open, setOpen] = useState(false);
+  const other = pais !== "CA";
+
+  const choose = (p: Pais) => {
+    if (p !== "CA") {
+      try {
+        localStorage.setItem(LAST_OTHER_KEY, p);
+      } catch {}
+    }
+    setOpen(false);
+    setPais(p);
+  };
+  const picker = (countries: Pais[]) => (
+    <PopoverContent className="p-0">
+      <OptionList
+        multi={false}
+        placeholder="Buscar país…"
+        options={countries.map((c) => ({ value: c, label: COUNTRY_META[c].name, hint: c }))}
+        selected={[pais]}
+        onChange={(v) => isPais(v[0]) && choose(v[0])}
+      />
+    </PopoverContent>
+  );
+
   if (collapsed) {
-    const next = COUNTRIES[(COUNTRIES.indexOf(pais) + 1) % COUNTRIES.length]!;
     return (
-      <button
-        onClick={() => setPais(next)}
-        aria-label={`País: ${COUNTRY_META[pais].name}. Cambiar a ${COUNTRY_META[next].name}`}
-        title={`Cambiar a ${COUNTRY_META[next].name}`}
-        className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface font-mono text-[12px] text-fg transition-colors hover:border-border-strong"
-      >
-        {pais}
-      </button>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            aria-label={`País: ${meta.name}. Cambiar`}
+            title={`País: ${meta.name}`}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface font-mono text-[12px] text-fg transition-colors hover:border-border-strong"
+          >
+            {pais}
+          </button>
+        </PopoverTrigger>
+        {picker(COUNTRIES)}
+      </Popover>
     );
   }
   return (
-    <div role="radiogroup" aria-label="País" className="grid grid-cols-2 rounded-lg border border-border bg-surface p-0.5">
-      {COUNTRIES.map((c) => (
-        <button
-          key={c}
-          role="radio"
-          aria-checked={pais === c}
-          onClick={() => setPais(c)}
-          className={cn(
-            "flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] transition-colors",
-            pais === c ? "bg-surface-3 text-fg" : "text-fg-muted hover:text-fg",
-          )}
-        >
-          <span className={cn("font-mono text-[11px]", pais === c ? "text-fg-muted" : "text-fg-subtle")}>{c}</span>
-          {COUNTRY_META[c].name}
-        </button>
-      ))}
+    <div className="space-y-1.5">
+      <div role="radiogroup" aria-label="Sección" className="grid grid-cols-2 rounded-lg border border-border bg-surface p-0.5">
+        {[
+          { label: "Canadá", active: !other, go: () => choose("CA") },
+          { label: "Otros", active: other, go: () => !other && choose(lastOther()) },
+        ].map((o) => (
+          <button
+            key={o.label}
+            role="radio"
+            aria-checked={o.active}
+            onClick={o.go}
+            className={cn("flex h-7 items-center justify-center rounded-md px-2 text-[13px] transition-colors", o.active ? "bg-surface-3 text-fg" : "text-fg-muted hover:text-fg")}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {other && (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button
+              aria-label={`País: ${meta.name}. Cambiar`}
+              className="flex h-8 w-full items-center gap-2 rounded-lg border border-border bg-surface px-2.5 text-[13px] text-fg transition-colors hover:border-border-strong"
+            >
+              <span className="font-mono text-[11px] text-fg-muted">{pais}</span>
+              <span className="min-w-0 flex-1 truncate text-left">{meta.name}</span>
+              <ChevronDown className="size-3.5 shrink-0 text-fg-subtle" />
+            </button>
+          </PopoverTrigger>
+          {picker(OTHER_COUNTRIES)}
+        </Popover>
+      )}
     </div>
   );
 }

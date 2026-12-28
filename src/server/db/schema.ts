@@ -19,6 +19,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { Pais } from "@/lib/country";
 
 export const userRole = pgEnum("user_role", ["admin", "vendedor", "lectura"]);
 export const leadType = pgEnum("lead_type", ["fallo_privacidad", "web_caida", "solo_red_social", "sin_web"]);
@@ -58,8 +59,8 @@ export const pipelineStages = pgTable("pipeline_stages", {
 export const leads = pgTable("leads", {
   id: serial("id").primaryKey(),
   fuente: text("fuente").notNull().unique(),
-  pais: char("pais", { length: 2 }).$type<"CA" | "CO">().notNull().default("CA"),
-  provincia: varchar("provincia", { length: 3 }).notNull(),
+  pais: char("pais", { length: 2 }).$type<Pais>().notNull().default("CA"),
+  provincia: varchar("provincia", { length: 80 }).notNull(),
   region: text("region").notNull(),
   ciudad: text("ciudad"),
   ciudadOrigen: citySource("ciudad_origen"),
@@ -116,6 +117,8 @@ export const leads = pgTable("leads", {
   boardPosition: doublePrecision("board_position"),
   duplicateGroupId: integer("duplicate_group_id"),
   duplicateStatus: duplicateStatus("duplicate_status"),
+  /** Columnas corregidas a mano: la importación no las sobrescribe. */
+  manualFields: text("manual_fields").array().notNull().default([]),
   importRunId: integer("import_run_id"),
   importedAt: ts("imported_at").notNull().defaultNow(),
   createdAt: ts("created_at").notNull().defaultNow(),

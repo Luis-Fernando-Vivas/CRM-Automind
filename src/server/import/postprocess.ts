@@ -195,8 +195,6 @@ export interface LeadStats {
   base: { total: number; con_email: number; con_telefono: number; fallo: number };
 }
 
-const COUNTRIES = ["CA", "CO"] as const;
-
 /** Lista JSON ordenada a partir de una subconsulta (una sola ida y vuelta para todo). */
 const agg = (sql: Sql, q: postgres.PendingQuery<postgres.Row[]>, order = "count DESC, value") =>
   sql`(SELECT coalesce(json_agg(t ORDER BY ${sql.unsafe(order)}), '[]'::json) FROM (${q}) t)`;
@@ -252,7 +250,8 @@ export async function freshStats(sql: Sql, pais: string, stored: LeadStats | nul
   return stored ?? computeLeadStats(sql, pais);
 }
 
-/** Recalcula los agregados de todos los países (al final de cada importación). */
+/** Recalcula los agregados de todos los países con leads o con agregados guardados (al final de cada importación). */
 export async function refreshLeadStats(sql: Sql): Promise<void> {
-  for (const pais of COUNTRIES) await computeLeadStats(sql, pais);
+  const rows = await sql<{ pais: string }[]>`SELECT pais FROM leads UNION SELECT pais FROM lead_stats`;
+  for (const { pais } of rows) await computeLeadStats(sql, pais);
 }
