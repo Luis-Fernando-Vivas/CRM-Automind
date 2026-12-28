@@ -8,7 +8,7 @@ import type { SortableColumn } from "@/lib/leads/filters";
 import { formatPhone } from "@/lib/parsers/phone";
 import { motionEnter } from "@/lib/motion";
 import { cn, initials, relativeTime } from "@/lib/utils";
-import { Highlight, LeadTypeBadge, ScoreBadge, StagePill } from "./cells";
+import { Highlight, LeadTypeBadge, ScoreBadge, StagePill, RegionTag } from "./cells";
 import { CITY_SOURCE_LABEL, IDIOMA_LABEL, problemFull, problemShort } from "./labels";
 import type { Facets, LeadListRow } from "./use-leads";
 
@@ -149,7 +149,7 @@ export const COLUMNS: ColumnDef<LeadListRow>[] = [
           ) : (
             <span className="text-fg-subtle">—</span>
           )}
-          <span className="max-w-24 shrink-0 truncate font-mono text-[12px] text-fg-subtle" title={r.region}>{r.provincia}</span>
+          <RegionTag lead={r} />
         </div>
       );
     },

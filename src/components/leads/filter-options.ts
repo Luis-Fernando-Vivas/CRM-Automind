@@ -4,7 +4,7 @@ import type { Option } from "./option-list";
 import type { Facets } from "./use-leads";
 
 export const FIELD_GROUPS: { label: string; fields: FilterField[] }[] = [
-  { label: "Ubicación", fields: ["provincia", "ciudad", "ciudad_origen"] },
+  { label: "Ubicación", fields: ["pais", "provincia", "ciudad", "ciudad_origen"] },
   { label: "Negocio", fields: ["macro_categoria", "categoria_valor", "tipo_lead", "score"] },
   { label: "Contacto", fields: ["has_email", "has_phone", "has_web", "has_facebook", "has_instagram"] },
   { label: "Diagnóstico web", fields: ["n_legales", "problemas", "rastreadores", "rastreadores_sin_aviso", "tiempo_carga", "idioma_web"] },
@@ -14,6 +14,8 @@ export const FIELD_GROUPS: { label: string; fields: FilterField[] }[] = [
 export function optionsFor(field: FilterField, facets: Facets | undefined): Option[] {
   if (!facets) return [];
   switch (field) {
+    case "pais":
+      return facets.pais.map((f) => ({ value: f.value, label: f.label, hint: f.value, count: f.count }));
     case "provincia":
       return facets.provincia.map((f) => ({ value: f.value, label: f.label, hint: f.value === f.label ? undefined : f.value, count: f.count }));
     case "ciudad":

@@ -40,7 +40,7 @@ export function Delta({ current, previous, label }: { current: number; previous:
   );
 }
 
-export function StatTile({ label, value, format, foot, info, className }: { label: string; value: number | null; format: (n: number) => string; foot?: ReactNode; info?: string; className?: string }) {
+export function StatTile({ label, value, text, format, foot, info, className }: { label: string; value: number | null; /** Texto fijo en lugar de la cifra (varias monedas). */ text?: string; format: (n: number) => string; foot?: ReactNode; info?: string; className?: string }) {
   return (
     <div className={cn("flex min-h-28 flex-col rounded-[14px] border border-border bg-surface p-5", className)}>
       <div className="flex items-center gap-1.5 text-[13px] text-fg-muted">
@@ -53,7 +53,7 @@ export function StatTile({ label, value, format, foot, info, className }: { labe
           </Tooltip>
         )}
       </div>
-      <div className="mt-2 text-[28px] font-medium leading-none text-fg">{value == null ? "—" : <AnimatedNumber value={value} format={format} />}</div>
+      <div className={cn("mt-2 font-medium text-fg", text && text.length > 10 ? "text-[16px] leading-snug" : "text-[28px] leading-none")}>{text ?? (value == null ? "—" : <AnimatedNumber value={value} format={format} />)}</div>
       {foot && <div className="mt-auto pt-3 text-[12px]">{foot}</div>}
     </div>
   );

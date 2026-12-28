@@ -2,6 +2,8 @@
 
 import { Fragment, memo } from "react";
 import { Dot } from "@/components/ui/primitives";
+import { useCountry } from "@/components/app/country-context";
+import { ALL, COUNTRY_META, type Pais } from "@/lib/country";
 import { scoreBand } from "@/lib/scoring";
 import { cn, fold } from "@/lib/utils";
 import { LEAD_TYPE_META, SCORE_BAND } from "./labels";
@@ -89,3 +91,14 @@ export const Highlight = memo(function Highlight({ text, terms, className }: { t
   if (pos < text.length) out.push(<Fragment key="end">{text.slice(pos)}</Fragment>);
   return <span className={cn(className)}>{out}</span>;
 });
+
+/** Código de región junto a la ciudad; en "Todos" también el del país. */
+export function RegionTag({ lead }: { lead: { pais: Pais; provincia: string; region: string } }) {
+  const { pais: scope } = useCountry();
+  return (
+    <>
+      <span className="max-w-24 shrink-0 truncate font-mono text-[12px] text-fg-subtle" title={lead.region}>{lead.provincia}</span>
+      {scope === ALL && <span className="shrink-0 rounded-[4px] border border-border px-1 font-mono text-[11px] text-fg-muted" title={COUNTRY_META[lead.pais].name}>{lead.pais}</span>}
+    </>
+  );
+}

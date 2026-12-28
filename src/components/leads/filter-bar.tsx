@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ListFilter, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useCountry } from "@/components/app/country-context";
+import { ALL } from "@/lib/country";
 import { Button } from "@/components/ui/button";
 import { Input, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
 import {
@@ -45,9 +46,12 @@ export function AddFilterButton({ onAdd, compact }: { onAdd: (c: Condition) => v
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const label = useFieldLabel();
+  const { pais } = useCountry();
+  // País solo tiene sentido en "Todos"; la provincia, solo dentro de un país
+  const hidden: FilterField = pais === ALL ? "provincia" : "pais";
   const groups = useMemo(() => {
     const f = fold(q);
-    return FIELD_GROUPS.map((g) => ({ ...g, fields: g.fields.filter((x) => !f || fold(label(x)).includes(f)) })).filter((g) => g.fields.length);
+    return FIELD_GROUPS.map((g) => ({ ...g, fields: g.fields.filter((x) => x !== hidden).filter((x) => !f || fold(label(x)).includes(f)) })).filter((g) => g.fields.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 

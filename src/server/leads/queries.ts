@@ -1,9 +1,9 @@
 import "server-only";
-import type { Pais } from "@/lib/country";
+import { ALL, type Pais, type Scope } from "@/lib/country";
 import { countActiveConditions, type LeadsQuery, type Selection, type SortableColumn } from "@/lib/leads/filters";
-import { freshStats, type LeadStats } from "@/server/import/postprocess";
+import { type LeadStats, scopeStats } from "@/server/import/postprocess";
 import { sql } from "@/server/db/client";
-import { buildWhere } from "./where";
+import { buildWhere, inScope } from "./where";
 
 const SORT_SQL: Record<SortableColumn, string> = {
   nombre: "l.nombre",
@@ -25,6 +25,7 @@ const SORT_SQL: Record<SortableColumn, string> = {
 export interface LeadListRow {
   id: number;
   nombre: string;
+  pais: Pais;
   provincia: string;
   region: string;
   ciudad: string | null;
@@ -56,17 +57,18 @@ export interface LeadListRow {
 }
 
 const LIST_COLUMNS = sql`
-  l.id, l.nombre, l.provincia, l.region, l.ciudad, l.ciudad_origen, l.categoria_label, l.categoria_valor, l.macro_categoria,
+  l.id, l.nombre, l.pais, l.provincia, l.region, l.ciudad, l.ciudad_origen, l.categoria_label, l.categoria_valor, l.macro_categoria,
   l.tipo_lead, l.score, l.email, l.telefono_e164, l.web, l.facebook_url, l.instagram_url, l.n_legales, l.problemas,
   l.rastreadores, l.rastreadores_sin_aviso, l.tiempo_carga, l.idioma_web, l.stage_id, l.assigned_to,
   l.last_contact_at, l.next_follow_up_at, l.do_not_contact, l.duplicate_group_id, l.duplicate_status,
   coalesce((SELECT array_agg(lt.tag_id) FROM lead_tags lt WHERE lt.lead_id = l.id), '{}') AS tag_ids`;
 
-export async function listLeads(q: LeadsQuery, pais: Pais) {
+export async function listLeads(q: LeadsQuery, pais: Scope) {
   const where = buildWhere(sql, pais, q.filter, q.q);
   const needsJoin = q.sort.some((s) => s.id === "stage" || s.id === "assigned");
   const order = sql.unsafe(
-    [...q.sort.map((s) => `${SORT_SQL[s.id]} ${s.desc ? "DESC" : "ASC"} NULLS LAST`), "l.id ASC"].join(", "),
+    // En "Todos" el orden por score sale de leads_score_idx (score DESC, id); score nunca es nulo
+    [...q.sort.map((s) => `${SORT_SQL[s.id]} ${s.desc ? "DESC" : "ASC"}${pais === ALL && s.id === "score" ? "" : " NULLS LAST"}`), "l.id ASC"].join(", "),
   );
   const joins = needsJoin
     ? sql`LEFT JOIN pipeline_stages s ON s.id = l.stage_id LEFT JOIN users u ON u.id = l.assigned_to`
@@ -82,15 +84,15 @@ export async function listLeads(q: LeadsQuery, pais: Pais) {
       ? Promise.resolve([{ n: -1 }])
       : unfiltered
         ? sql<{ n: number }[]>`
-            SELECT coalesce((SELECT (data->'base'->>'total')::int FROM lead_stats WHERE pais = ${pais}),
-                            (SELECT count(*)::int FROM leads WHERE pais = ${pais})) AS n`
+            SELECT coalesce((SELECT sum((l.data->'base'->>'total')::int)::int FROM lead_stats l WHERE ${inScope(sql, pais)}),
+                            (SELECT count(*)::int FROM leads l WHERE ${inScope(sql, pais)})) AS n`
         : sql<{ n: number }[]>`SELECT count(*)::int AS n FROM leads l ${where}`,
   ]);
   return { rows, total: count?.n ?? 0, ms: Math.round(performance.now() - started) };
 }
 
 /** Ids que corresponden a una selección (lista explícita o "todos los que cumplen el filtro"). */
-export async function resolveSelection(sel: Selection, pais: Pais, max = 200_000): Promise<number[]> {
+export async function resolveSelection(sel: Selection, pais: Scope, max = 200_000): Promise<number[]> {
   if (sel.mode === "ids") return sel.ids.slice(0, max);
   const where = buildWhere(sql, pais, sel.filter, sel.q);
   const rows = await sql<{ id: number }[]>`SELECT l.id FROM leads l ${where} ORDER BY l.id LIMIT ${max}`;
@@ -105,14 +107,14 @@ export interface FacetOption {
   color?: string;
 }
 
-const facetsCache = new Map<Pais, { at: number; data: Promise<FacetsData> }>();
+const facetsCache = new Map<Scope, { at: number; data: Promise<FacetsData> }>();
 const FACETS_TTL_MS = 60_000;
 
 /**
  * Opciones de los filtros con conteos globales. Son 11 agregados sobre toda la tabla y
  * cambian poco, así que se cachean 60 s por instancia (además de la caché del cliente).
  */
-export function getFacets(pais: Pais): Promise<FacetsData> {
+export function getFacets(pais: Scope): Promise<FacetsData> {
   const hit = facetsCache.get(pais);
   if (hit && Date.now() - hit.at < FACETS_TTL_MS) return hit.data;
   const data = loadFacets(pais);
@@ -129,10 +131,10 @@ const jsonList = (q: ReturnType<typeof sql>, order: string) =>
  * Una sola consulta: los agregados que solo cambian al importar salen de lead_stats y los
  * recuentos del CRM (etapas, vendedores, etiquetas, en pipeline) se calculan en vivo con índices.
  */
-async function loadFacets(pais: Pais) {
+async function loadFacets(pais: Scope) {
   const [row] = await sql<
     {
-      stats: LeadStats | null;
+      stats: Record<string, LeadStats> | null;
       stages: (FacetOption & { kind: string; color: string })[];
       users: (FacetOption & { color: string; role: string })[];
       tags: (FacetOption & { color: string })[];
@@ -140,22 +142,23 @@ async function loadFacets(pais: Pais) {
     }[]
   >`
     SELECT
-      (SELECT data FROM lead_stats WHERE pais = ${pais}) AS stats,
+      (SELECT json_object_agg(l.pais, l.data) FROM lead_stats l WHERE ${inScope(sql, pais)}) AS stats,
       ${jsonList(sql`
         SELECT s.id::text AS value, s.name AS label, s.color, s.kind, s.position,
-               (SELECT count(*)::int FROM leads l WHERE l.stage_id = s.id AND l.pais = ${pais}) AS count
+               (SELECT count(*)::int FROM leads l WHERE l.stage_id = s.id AND ${inScope(sql, pais)}) AS count
         FROM pipeline_stages s`, "position, value")} AS stages,
       ${jsonList(sql`
         SELECT u.id::text AS value, u.name AS label, u.avatar_color AS color, u.role::text AS role,
-               (SELECT count(*)::int FROM leads l WHERE l.assigned_to = u.id AND l.pais = ${pais}) AS count
+               (SELECT count(*)::int FROM leads l WHERE l.assigned_to = u.id AND ${inScope(sql, pais)}) AS count
         FROM users u WHERE u.active`, "label")} AS users,
       ${jsonList(sql`
         SELECT t.id::text AS value, t.name AS label, t.color,
-               (SELECT count(*)::int FROM lead_tags lt JOIN leads l ON l.id = lt.lead_id AND l.pais = ${pais} WHERE lt.tag_id = t.id) AS count
+               (SELECT count(*)::int FROM lead_tags lt JOIN leads l ON l.id = lt.lead_id AND ${inScope(sql, pais)} WHERE lt.tag_id = t.id) AS count
         FROM tags t`, "label")} AS tags,
-      (SELECT count(*)::int FROM leads WHERE pais = ${pais} AND stage_id IS NOT NULL) AS in_pipeline`;
-  const stats = await freshStats(sql, pais, row!.stats);
+      (SELECT count(*)::int FROM leads l WHERE ${inScope(sql, pais)} AND l.stage_id IS NOT NULL) AS in_pipeline`;
+  const stats = await scopeStats(sql, pais, row!.stats);
   return {
+    pais: stats.pais ?? [],
     provincia: stats.provincia,
     macro_categoria: stats.macro_categoria,
     categoria_valor: stats.categoria_valor,

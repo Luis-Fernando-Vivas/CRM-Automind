@@ -3,7 +3,7 @@ import { z } from "zod";
 import { filterSchema } from "@/lib/leads/filters";
 import { handler, requireUser } from "@/server/auth/guard";
 import { sql } from "@/server/db/client";
-import { getPais } from "@/server/country";
+import { getScope } from "@/server/country";
 import { buildWhere } from "@/server/leads/where";
 
 /**
@@ -28,7 +28,7 @@ export const POST = handler(async (req: Request) => {
   const padX = (e - w) * 0.5;
   const padY = (n - s) * 0.5;
   const inBox = sql`l.lat BETWEEN ${s - padY} AND ${n + padY} AND l.lon BETWEEN ${w - padX} AND ${e + padX}`;
-  const where = buildWhere(sql, await getPais(), filter, q, [sql`l.lat IS NOT NULL`, inBox]);
+  const where = buildWhere(sql, await getScope(), filter, q, [sql`l.lat IS NOT NULL`, inBox]);
   const started = performance.now();
 
   const points = async () => {

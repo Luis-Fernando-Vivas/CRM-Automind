@@ -8,6 +8,7 @@
 import { z } from "zod";
 
 export const FILTER_FIELDS = {
+  pais: { label: "País", kind: "enum" },
   provincia: { label: "Provincia", kind: "enum" },
   ciudad: { label: "Ciudad", kind: "enum" },
   macro_categoria: { label: "Macro-categoría", kind: "enum" },

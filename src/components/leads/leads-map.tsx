@@ -5,7 +5,8 @@ import type { GeoJSONSource, Map as MlMap, MapLayerMouseEvent } from "maplibre-g
 import { Loader2, MapPinOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/app/empty-state";
-import { useCountry } from "@/components/app/country-context";
+import { useCountry, useUsedCountries } from "@/components/app/country-context";
+import { ALL, COUNTRY_META, type CountryMeta } from "@/lib/country";
 import type { LeadFilter } from "@/lib/leads/filters";
 import { cn, nf } from "@/lib/utils";
 import { MAP_STYLE } from "./mini-map";
@@ -57,9 +58,17 @@ function toGeoJSON(r: GeoResponse): GeoJSON.FeatureCollection {
   };
 }
 
+const unionBounds = (all: CountryMeta["bounds"][]): CountryMeta["bounds"] => [
+  [Math.min(...all.map((b) => b[0][0])), Math.min(...all.map((b) => b[0][1]))],
+  [Math.max(...all.map((b) => b[1][0])), Math.max(...all.map((b) => b[1][1]))],
+];
+
 export function LeadsMap({ filter, q, onOpen, className }: { filter: LeadFilter; q: string; onOpen: (id: number) => void; className?: string }) {
-  const { meta } = useCountry();
-  const bounds = meta.bounds;
+  const { pais, meta } = useCountry();
+  // En "Todos" el encuadre abarca los países con leads: hay que esperar a conocerlos
+  const { data: used, isError } = useUsedCountries();
+  const waiting = pais === ALL && !used && !isError;
+  const bounds = pais === ALL && used?.length ? unionBounds(used.map((u) => COUNTRY_META[u.pais].bounds)) : meta.bounds;
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MlMap | null>(null);
   const reqRef = useRef<AbortController | null>(null);
@@ -103,7 +112,7 @@ export function LeadsMap({ filter, q, onOpen, className }: { filter: LeadFilter;
 
   // Crear el mapa una vez
   useEffect(() => {
-    if (!ref.current) return;
+    if (waiting || !ref.current) return;
     let map: MlMap | undefined;
     let cancelled = false;
     let timer: number | undefined;
@@ -209,7 +218,7 @@ export function LeadsMap({ filter, q, onOpen, className }: { filter: LeadFilter;
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [waiting]);
 
   // Recargar cuando cambian filtros o búsqueda
   const key = JSON.stringify({ filter, q });

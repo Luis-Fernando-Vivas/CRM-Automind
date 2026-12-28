@@ -10,7 +10,7 @@ import { LEAD_TYPE_META, problemFull } from "@/components/leads/labels";
 import { useUsers } from "@/components/leads/use-leads";
 import { Button } from "@/components/ui/button";
 import { Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Skeleton } from "@/components/ui/primitives";
-import { formatMoney, hasRegionCatalog } from "@/lib/country";
+import { ALL, type Amounts, formatAmounts, hasAmount, hasRegionCatalog } from "@/lib/country";
 import { api, cn, nf } from "@/lib/utils";
 import type { DashboardData } from "@/server/dashboard";
 
@@ -32,6 +32,7 @@ const METRICS = [
   { id: "total", label: "Leads" },
   { id: "fallo", label: "Fallo de privacidad" },
   { id: "contactables", label: "Con email o teléfono" },
+  { id: "contactados", label: "Contactados" },
   { id: "en_pipeline", label: "En el pipeline" },
 ] as const;
 type MetricId = (typeof METRICS)[number]["id"];
@@ -47,9 +48,11 @@ function rangeFor(days: number) {
   return { from: from.toISOString(), to: to.toISOString() };
 }
 
+const countryHref = (code: string) => `/leads?f=${encodeURIComponent(JSON.stringify({ conjunction: "and", conditions: [{ field: "pais", op: "in", value: [code] }] }))}`;
+
 export function DashboardView() {
   const { pais, meta } = useCountry();
-  const fmtMoney = (n: number) => formatMoney(n, pais);
+  const fmtMoney = (a: Amounts) => formatAmounts(a, pais);
   const [preset, setPreset] = useState<PresetId>("90d");
   const [userId, setUserId] = useState<number | null>(null);
   const [metric, setMetric] = useState<MetricId>("total");
@@ -72,7 +75,7 @@ export function DashboardView() {
 
   const crmEmpty = !!d && d.weekly.every((w) => w.contactos === 0 && w.entradas === 0) && d.funnel.every((f) => f.count === 0);
   const provinceValues = (d?.provinces ?? []).map((pr) => ({ code: pr.code, name: pr.name, value: pr[metric] }));
-  const regionBars = provinceValues.map((v) => ({ key: v.code, label: v.name, value: v.value, href: `/leads?provincia=${encodeURIComponent(v.code)}` }));
+  const regionBars = provinceValues.map((v) => ({ key: v.code, label: v.name, value: v.value, href: pais === ALL ? countryHref(v.code) : `/leads?provincia=${encodeURIComponent(v.code)}` })).filter((v) => pais !== ALL || v.value > 0);
   const metricLabel = METRICS.find((m) => m.id === metric)!.label;
 
   return (
@@ -147,8 +150,8 @@ export function DashboardView() {
                 foot={<span className="text-fg-subtle">{k.cohorte ? `${nf.format(k.cohorte)} entradas al pipeline` : "Sin entradas en el periodo"}</span>}
               />
               <StatTile label="Reuniones" value={k.reuniones} format={fmtInt} info="Leads con una reunión registrada o movidos a una etapa de reunión en el periodo" foot={<Delta current={k.reuniones} previous={k.reunionesPrev} label={p.vs} />} />
-              <StatTile label="Tratos ganados" value={k.ganados} format={fmtInt} info="Leads movidos a una etapa ganada en el periodo" foot={k.valorGanado > 0 ? <span className="text-fg-muted">{fmtMoney(k.valorGanado)}</span> : <Delta current={k.ganados} previous={k.ganadosPrev} label={p.vs} />} />
-              <StatTile label="Valor del pipeline" value={k.valorPipeline} format={fmtMoney} info="Suma del valor estimado de los leads hoy en etapas abiertas" foot={<span className="text-fg-subtle">{nf.format(k.abiertos)} tratos abiertos</span>} />
+              <StatTile label="Tratos ganados" value={k.ganados} format={fmtInt} info="Leads movidos a una etapa ganada en el periodo" foot={hasAmount(k.valorGanado) ? <span className="text-fg-muted">{fmtMoney(k.valorGanado)}</span> : <Delta current={k.ganados} previous={k.ganadosPrev} label={p.vs} />} />
+              <StatTile label="Valor del pipeline" value={pais === ALL ? null : (k.valorPipeline[pais] ?? 0)} text={pais === ALL ? fmtMoney(k.valorPipeline) : undefined} format={(n) => fmtMoney(pais === ALL ? {} : { [pais]: n })} info="Suma del valor estimado de los leads hoy en etapas abiertas" foot={<span className="text-fg-subtle">{nf.format(k.abiertos)} tratos abiertos</span>} />
             </>
           )}
         </div>
@@ -202,7 +205,7 @@ export function DashboardView() {
           <ChartCard
             className={hasRegionCatalog(pais) ? "xl:col-span-2" : "xl:col-span-3"}
             title={`Leads por ${meta.region.toLowerCase()}`}
-            subtitle={`Pulsa para abrir los leads de cada ${meta.region.toLowerCase()}`}
+            subtitle={metric === "contactados" ? "Con llamada, email, mensaje, visita o reunión en el periodo" : `Pulsa para abrir los leads de cada ${meta.region.toLowerCase()}`}
             actions={
               <div role="radiogroup" aria-label="Métrica del mapa" className="flex flex-wrap items-center rounded-lg border border-border p-0.5">
                 {METRICS.map((m) => (
@@ -218,9 +221,9 @@ export function DashboardView() {
                 ))}
               </div>
             }
-            table={d && <DataTable head={[meta.region, "Leads", "Fallo privacidad", "Con email o teléfono", "En pipeline"]} align={["left", "right", "right", "right", "right"]} rows={d.provinces.map((pr) => [pr.name, pr.total, pr.fallo, pr.contactables, pr.en_pipeline])} />}
+            table={d && <DataTable head={[meta.region, "Leads", "Fallo privacidad", "Con email o teléfono", "Contactados", "En pipeline"]} align={["left", "right", "right", "right", "right", "right"]} rows={d.provinces.map((pr) => [pr.name, pr.total, pr.fallo, pr.contactables, pr.contactados, pr.en_pipeline])} />}
           >
-            {!d ? <Skeleton className="h-[440px] w-full" /> : hasRegionCatalog(pais) ? <RegionMap pais={pais} values={provinceValues} metricLabel={metricLabel} /> : <RankedBars items={regionBars} max={20} />}
+            {!d ? <Skeleton className="h-[440px] w-full" /> : hasRegionCatalog(pais) ? <RegionMap pais={pais} values={provinceValues} metricLabel={metricLabel} /> : regionBars.length ? <RankedBars items={regionBars} max={20} /> : <p className="py-6 text-center text-[13px] text-fg-subtle">Ningún lead en esta métrica</p>}
           </ChartCard>
           {/* Sin mapa propio, el ranking ocupa toda la fila */}
           {hasRegionCatalog(pais) && (
@@ -274,7 +277,7 @@ export function DashboardView() {
                             {nf.format(v)}
                           </td>
                         ))}
-                        <td className={cn("tabular py-2 text-right font-mono", s.valor_ganado === 0 && "text-fg-subtle")}>{fmtMoney(s.valor_ganado)}</td>
+                        <td className={cn("tabular py-2 text-right font-mono", !hasAmount(s.valor_ganado) && "text-fg-subtle")}>{fmtMoney(s.valor_ganado)}</td>
                       </tr>
                     ))}
                   </tbody>

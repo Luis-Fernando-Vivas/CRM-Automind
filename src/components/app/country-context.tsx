@@ -1,19 +1,20 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Globe2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, Fragment, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { OptionList } from "@/components/leads/option-list";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
-import { COUNTRIES, COUNTRY_META, type CountryMeta, DEFAULT_OTHER, isPais, OTHER_COUNTRIES, PAIS_COOKIE, type Pais } from "@/lib/country";
+import { ALL, COUNTRY_META, type CountryMeta, DEFAULT_OTHER, isPais, OTHER_COUNTRIES, PAIS_COOKIE, type Pais, type Scope, scopeMeta } from "@/lib/country";
 import { api, cn } from "@/lib/utils";
 import type { UsedCountry } from "@/server/leads/queries";
 
 interface CountryState {
-  pais: Pais;
+  /** País activo, o ALL si se ven todos a la vez. */
+  pais: Scope;
   meta: CountryMeta;
-  setPais: (p: Pais) => void;
+  setPais: (p: Scope) => void;
 }
 
 const CountryContext = createContext<CountryState | null>(null);
@@ -22,13 +23,13 @@ const CountryContext = createContext<CountryState | null>(null);
  * País activo de toda la interfaz. Lo puede cambiar cualquier usuario; se guarda en una cookie
  * que leen las rutas de la API, así que cada consulta llega ya acotada al país.
  */
-export function CountryProvider({ initial, children }: { initial: Pais; children: ReactNode }) {
-  const [pais, setState] = useState<Pais>(initial);
+export function CountryProvider({ initial, children }: { initial: Scope; children: ReactNode }) {
+  const [pais, setState] = useState<Scope>(initial);
   const qc = useQueryClient();
   const router = useRouter();
 
   const setPais = useCallback(
-    (p: Pais) => {
+    (p: Scope) => {
       if (p === pais) return;
       document.cookie = `${PAIS_COOKIE}=${p}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
       // Todo lo cacheado pertenece al país anterior
@@ -42,7 +43,7 @@ export function CountryProvider({ initial, children }: { initial: Pais; children
     [pais, qc, router],
   );
 
-  const value = useMemo(() => ({ pais, meta: COUNTRY_META[pais], setPais }), [pais, setPais]);
+  const value = useMemo(() => ({ pais, meta: scopeMeta(pais), setPais }), [pais, setPais]);
   // La key remonta las vistas: filtros, selección y borradores no pasan de un país a otro
   return (
     <CountryContext.Provider value={value}>
@@ -64,57 +65,25 @@ export function useUsedCountries() {
 
 const LAST_OTHER_KEY = "am:otro-pais";
 
-/** Último país elegido dentro de "Otros" en este navegador. */
-function lastOther(): Pais {
+/** País que abre "Otros": el último elegido en este navegador, si sigue teniendo leads. */
+function lastOther(used: UsedCountry[] | undefined): Pais {
+  const others: Pais[] | undefined = used?.map((u) => u.pais).filter((p) => p !== "CA");
   try {
     const v = localStorage.getItem(LAST_OTHER_KEY);
-    if (isPais(v) && v !== "CA") return v;
+    if (isPais(v) && v !== "CA" && (!others || others.includes(v))) return v;
   } catch {}
-  return DEFAULT_OTHER;
+  return !others?.length || others.includes(DEFAULT_OTHER) ? DEFAULT_OTHER : others[0]!;
 }
 
-/** Lista de países con leads; el botón del pie la amplía a todos para poder empezar uno nuevo. */
-function CountryList({ countries, onChoose }: { countries: Pais[]; onChoose: (p: Pais) => void }) {
-  const { pais } = useCountry();
-  const { data: used, isLoading, isError } = useUsedCountries();
-  const [all, setAll] = useState(false);
-  const counts = new Map(used?.map((u) => [u.pais, u.count]));
-  // Si no se pudo cargar la lista, es mejor ofrecer todos que ninguno
-  const showAll = all || isError;
-  const visible = showAll ? countries : countries.filter((c) => c === pais || counts.has(c));
-  return (
-    <OptionList
-      multi={false}
-      placeholder={showAll ? "Buscar en todos los países…" : "Buscar país…"}
-      emptyText={isLoading ? "Cargando…" : showAll ? "Sin resultados" : "Ningún país con leads coincide"}
-      options={visible.map((c) => ({ value: c, label: COUNTRY_META[c].name, hint: c, count: counts.get(c) ?? undefined }))}
-      selected={[pais]}
-      onChange={(v) => isPais(v[0]) && onChoose(v[0])}
-      footer={
-        !isError && (
-          <button
-            type="button"
-            onClick={() => setAll((a) => !a)}
-            // El Intro de este botón no debe elegir el país resaltado en la lista
-            onKeyDown={(e) => e.stopPropagation()}
-            className="flex h-8 w-full items-center rounded-md px-2 text-left text-[13px] text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
-          >
-            {all ? "Ver solo los países agregados" : "Ver todos los países"}
-          </button>
-        )
-      }
-    />
-  );
-}
-
-/** Selector de la barra lateral: Canadá u Otros y, dentro de Otros, el país. */
+/** Selector de la barra lateral: Canadá, Otros (y dentro, el país) o Todos juntos. */
 export function CountrySwitcher({ collapsed }: { collapsed?: boolean }) {
   const { pais, meta, setPais } = useCountry();
+  const { data: used, isLoading } = useUsedCountries();
   const [open, setOpen] = useState(false);
-  const other = pais !== "CA";
+  const other = pais !== "CA" && pais !== ALL;
 
-  const choose = (p: Pais) => {
-    if (p !== "CA") {
+  const choose = (p: Scope) => {
+    if (p !== "CA" && p !== ALL) {
       try {
         localStorage.setItem(LAST_OTHER_KEY, p);
       } catch {}
@@ -122,9 +91,21 @@ export function CountrySwitcher({ collapsed }: { collapsed?: boolean }) {
     setOpen(false);
     setPais(p);
   };
-  const picker = (countries: Pais[]) => (
+
+  // Solo países con leads (y el que se está viendo). Uno nuevo se añade creando o importando un lead.
+  const counts = new Map(used?.map((u) => [u.pais, u.count]));
+  const others = OTHER_COUNTRIES.filter((c) => c === pais || counts.has(c));
+  const countryOption = (c: Pais) => ({ value: c as string, label: COUNTRY_META[c].name, hint: c as string, count: counts.get(c) ?? undefined });
+  const picker = (options: ReturnType<typeof countryOption>[]) => (
     <PopoverContent className="p-0">
-      <CountryList countries={countries} onChoose={choose} />
+      <OptionList
+        multi={false}
+        placeholder="Buscar país…"
+        emptyText={isLoading ? "Cargando…" : "Ningún país con leads coincide"}
+        options={options}
+        selected={[pais]}
+        onChange={([v]) => (v === ALL || isPais(v)) && choose(v)}
+      />
     </PopoverContent>
   );
 
@@ -137,26 +118,27 @@ export function CountrySwitcher({ collapsed }: { collapsed?: boolean }) {
             title={`País: ${meta.name}`}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface font-mono text-[12px] text-fg transition-colors hover:border-border-strong"
           >
-            {pais}
+            {pais === ALL ? <Globe2 className="size-4" /> : pais}
           </button>
         </PopoverTrigger>
-        {picker(COUNTRIES)}
+        {picker([{ value: ALL, label: meta.code === ALL ? meta.name : "Todos los países", hint: "", count: undefined }, countryOption("CA"), ...others.map(countryOption)])}
       </Popover>
     );
   }
   return (
     <div className="space-y-1.5">
-      <div role="radiogroup" aria-label="Sección" className="grid grid-cols-2 rounded-lg border border-border bg-surface p-0.5">
+      <div role="radiogroup" aria-label="Sección" className="grid grid-cols-3 rounded-lg border border-border bg-surface p-0.5">
         {[
-          { label: "Canadá", active: !other, go: () => choose("CA") },
-          { label: "Otros", active: other, go: () => !other && choose(lastOther()) },
+          { label: "Canadá", active: pais === "CA", go: () => choose("CA") },
+          { label: "Otros", active: other, go: () => !other && choose(lastOther(used)) },
+          { label: "Todos", active: pais === ALL, go: () => choose(ALL) },
         ].map((o) => (
           <button
             key={o.label}
             role="radio"
             aria-checked={o.active}
             onClick={o.go}
-            className={cn("flex h-7 items-center justify-center rounded-md px-2 text-[13px] transition-colors", o.active ? "bg-surface-3 text-fg" : "text-fg-muted hover:text-fg")}
+            className={cn("flex h-7 items-center justify-center rounded-md px-1 text-[13px] transition-colors", o.active ? "bg-surface-3 text-fg" : "text-fg-muted hover:text-fg")}
           >
             {o.label}
           </button>
@@ -174,7 +156,7 @@ export function CountrySwitcher({ collapsed }: { collapsed?: boolean }) {
               <ChevronDown className="size-3.5 shrink-0 text-fg-subtle" />
             </button>
           </PopoverTrigger>
-          {picker(OTHER_COUNTRIES)}
+          {picker(others.map(countryOption))}
         </Popover>
       )}
     </div>

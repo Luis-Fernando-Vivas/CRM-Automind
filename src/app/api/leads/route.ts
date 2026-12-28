@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
-import { EDITORS, handler, requireUser } from "@/server/auth/guard";
-import { getPais } from "@/server/country";
+import { ALL } from "@/lib/country";
+import { EDITORS, handler, HttpError, requireUser } from "@/server/auth/guard";
+import { getScope } from "@/server/country";
 import { sql } from "@/server/db/client";
 import { computeLeadStats } from "@/server/import/postprocess";
 import { createLead, leadCreateSchema } from "@/server/leads/create";
@@ -9,7 +10,8 @@ import { createLead, leadCreateSchema } from "@/server/leads/create";
 export const POST = handler(async (req: Request) => {
   const user = await requireUser(EDITORS);
   const input = leadCreateSchema.parse(await req.json());
-  const pais = input.pais ?? (await getPais());
+  const pais = input.pais ?? (await getScope());
+  if (pais === ALL) throw new HttpError(400, "Indica el país del lead");
   const result = await createLead(input, user, pais);
   // Los totales y opciones de filtro precalculados (lead_stats) incluyen el lead nuevo.
   // Se recalculan tras responder para no hacer esperar al formulario.

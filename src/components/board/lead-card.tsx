@@ -2,6 +2,8 @@
 
 import { Ban, CalendarClock } from "lucide-react";
 import { forwardRef, type HTMLAttributes, memo } from "react";
+import { useCountry } from "@/components/app/country-context";
+import { placeLabel } from "@/lib/country";
 import { ScoreBadge } from "@/components/leads/cells";
 import { Avatar, Tooltip } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -27,7 +29,8 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
 /** Tarjeta del tablero: nombre, lugar, categoría, score, responsable, días sin contacto y próximo seguimiento. */
 export const LeadCard = memo(
   forwardRef<HTMLDivElement, Props>(function LeadCard({ lead, user, dragging, overlay, canEdit, onOpen, className, style, ...rest }, ref) {
-    const cad = useMoneyFormat();
+    const money = useMoneyFormat();
+    const { pais: scope } = useCountry();
     const due = dueState(lead.next_follow_up_at);
     const since = daysSinceContact(lead.last_contact_at);
     const priority = PRIORITIES.find((p) => p.value === lead.priority);
@@ -65,7 +68,7 @@ export const LeadCard = memo(
               )}
             </div>
             <div className="mt-0.5 truncate text-[12px] text-fg-muted">
-              {lead.categoria_label} · {[lead.ciudad, lead.provincia].filter(Boolean).join(", ")}
+              {lead.categoria_label} · {placeLabel(lead, scope)}
             </div>
           </div>
           <ScoreBadge score={lead.score} />
@@ -100,7 +103,7 @@ export const LeadCard = memo(
                 {priority.label}
               </span>
             )}
-            {lead.deal_value && Number(lead.deal_value) > 0 && <span className="tabular font-mono text-fg">{cad.format(Number(lead.deal_value))}</span>}
+            {lead.deal_value && Number(lead.deal_value) > 0 && <span className="tabular font-mono text-fg">{money.one(Number(lead.deal_value), lead.pais)}</span>}
             {canEdit && !overlay && <span aria-hidden className="w-6" />}
           </span>
         </div>

@@ -19,6 +19,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
+import { hasAmount, sumAmounts } from "@/lib/country";
 import { useMoneyFormat } from "./follow-up";
 import { LeadCard, type UserMini } from "./lead-card";
 import type { BoardLead, BoardStage } from "./use-board";
@@ -81,17 +82,17 @@ function Column({
   onOpen: (id: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: colId(stage.id) });
-  const cad = useMoneyFormat();
+  const money = useMoneyFormat();
   const leads = ids.map((id) => leadsById.get(id)).filter((l): l is BoardLead => !!l);
-  const total = leads.reduce((sum, l) => sum + (l.deal_value ? Number(l.deal_value) : 0), 0);
+  const total = sumAmounts(leads);
 
   return (
     <section aria-label={`${stage.name}, ${leads.length} leads`} className="flex w-[296px] shrink-0 flex-col rounded-2xl bg-surface-2/60">
-      <header className="flex items-center gap-2 px-3 pb-2 pt-3">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-2 pt-3">
         <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: stage.color }} />
         <h2 className="truncate text-[14px] text-fg">{stage.name}</h2>
         <span className="font-mono text-[12px] text-fg-subtle">{leads.length}</span>
-        {total > 0 && <span className="ml-auto font-mono text-[12px] text-fg-muted tabular">{cad.format(total)}</span>}
+        {hasAmount(total) && <span className={cn("font-mono text-[12px] text-fg-muted tabular", Object.keys(total).length > 1 ? "w-full" : "ml-auto")}>{money.total(total)}</span>}
       </header>
       <div ref={setNodeRef} className={cn("flex min-h-24 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2 scrollbar-thin transition-colors", isOver && "bg-surface-3/50 rounded-b-2xl")}>
         <SortableContext items={ids} strategy={verticalListSortingStrategy}>

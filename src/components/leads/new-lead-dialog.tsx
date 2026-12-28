@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useCountry } from "@/components/app/country-context";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Textarea } from "@/components/ui/primitives";
-import { COUNTRY_META, type Pais } from "@/lib/country";
+import { ALL, COUNTRY_META, DEFAULT_PAIS, type Scope } from "@/lib/country";
 import type { CreateLeadResult, DuplicateCandidate } from "@/server/leads/create";
 import { EMPTY_FIELDS, FormField, isLeadFormValid, type LeadFields, LeadFormFields } from "./lead-form";
 
@@ -19,7 +19,7 @@ interface FormState extends LeadFields {
 
 const REASON_LABEL: Record<DuplicateCandidate["reason"], string> = { email: "mismo email", telefono: "mismo teléfono", nombre: "mismo nombre" };
 
-const emptyForm = (pais: Pais): FormState => ({ ...EMPTY_FIELDS, pais, nota: "", assign_to_me: true, send_to_board: false });
+const emptyForm = (scope: Scope): FormState => ({ ...EMPTY_FIELDS, pais: scope === ALL ? DEFAULT_PAIS : scope, nota: "", assign_to_me: true, send_to_board: false });
 
 /** Alta manual de un lead (por defecto en el país activo). Al crear, abre su ficha. */
 export function NewLeadDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (o: boolean) => void; onCreated: (id: number) => void }) {
@@ -61,7 +61,7 @@ export function NewLeadDialog({ open, onOpenChange, onCreated }: { open: boolean
       qc.invalidateQueries({ queryKey: ["facets"] });
       qc.invalidateQueries({ queryKey: ["countries"] });
       qc.invalidateQueries({ queryKey: ["board"] });
-      const notes = [...(f.pais !== pais ? [`Está en ${COUNTRY_META[f.pais].name}`] : []), ...res.warnings];
+      const notes = [...(pais !== ALL && f.pais !== pais ? [`Está en ${COUNTRY_META[f.pais].name}`] : []), ...res.warnings];
       toast.success(`Lead «${f.nombre.trim()}» creado`, { description: notes.length ? notes.join(" · ") : undefined });
       onOpenChange(false);
       onCreated(res.id);

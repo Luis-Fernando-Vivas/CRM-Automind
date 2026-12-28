@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/primitives";
 import { useCountry } from "@/components/app/country-context";
-import { COUNTRIES, COUNTRY_META, hasRegionCatalog } from "@/lib/country";
+import { ALL, COUNTRIES, COUNTRY_META, hasRegionCatalog } from "@/lib/country";
 import { api, cn, nf } from "@/lib/utils";
 import { CANONICAL_FIELDS, CO_DEPARTMENTS, type CanonicalField, type ColumnMapping, FIELD_LABELS, isRegionMissing, PROVINCES } from "@/server/import/mapping";
 import type { ImportReport } from "@/server/import/importer";
@@ -93,7 +93,7 @@ export function ImportWizard() {
       if (!res.ok) throw new Error(body.error ?? "No se pudo subir el archivo");
       setPreview(body);
       // Canadá y Colombia se deducen de la provincia; los demás países hay que fijarlos
-      const fixCountry = !body.mapping.columns.pais && !body.mapping.constants.pais && !hasRegionCatalog(pais);
+      const fixCountry = !body.mapping.columns.pais && !body.mapping.constants.pais && pais !== ALL && !hasRegionCatalog(pais);
       setMapping(fixCountry ? { ...body.mapping, constants: { ...body.mapping.constants, pais } } : body.mapping);
     } catch (e) {
       toast.error((e as Error).message);

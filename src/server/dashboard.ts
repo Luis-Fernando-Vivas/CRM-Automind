@@ -1,9 +1,10 @@
 import "server-only";
 import type postgres from "postgres";
 import { z } from "zod";
-import type { Pais } from "@/lib/country";
+import { ALL, type Amounts, type Scope } from "@/lib/country";
 import { sql } from "@/server/db/client";
-import { freshStats, type LeadStats } from "@/server/import/postprocess";
+import { type LeadStats, scopeStats } from "@/server/import/postprocess";
+import { inScope } from "@/server/leads/where";
 
 /**
  * Métricas del dashboard. Definiciones (se muestran también en la interfaz):
@@ -14,7 +15,8 @@ import { freshStats, type LeadStats } from "@/server/import/postprocess";
  *  - Reuniones: leads distintos con una actividad "reunión" o movidos a una etapa cuyo nombre contiene "reuni" en el periodo.
  *  - Ganados: leads distintos movidos a una etapa de tipo "ganada" en el periodo (y su valor).
  *  - Valor del pipeline: suma del valor estimado de los leads hoy en etapas abiertas (no depende del periodo).
- * Todo se calcula solo sobre los leads del país activo.
+ * Todo se calcula solo sobre los leads del ámbito activo (un país o todos). Los importes van por país porque
+ * cada uno tiene su moneda y no se pueden sumar entre sí.
  *
  * Rendimiento: todo sale de UNA consulta. Con el pooler de Supabase cada consulta es una ida y
  * vuelta que no se puede solapar en la misma conexión, así que agruparlas es lo que más acelera.
@@ -36,25 +38,29 @@ type Frag = postgres.PendingQuery<postgres.Row[]>;
 const jsonList = (q: Frag, order: string) => sql`(SELECT coalesce(json_agg(t ORDER BY ${sql.unsafe(order)}), '[]'::json) FROM (${q}) t)`;
 
 interface Row {
-  stats: LeadStats | null;
+  stats: Record<string, LeadStats> | null;
   current: Metrics;
   previous: Metrics;
   pipeline_by_prov: { code: string; n: number }[];
+  contacted_by_prov: { code: string; n: number }[];
   stages: { id: number; name: string; color: string; position: number; kind: string }[];
   funnel_rows: { lead_id: number; reached: number }[];
   weekly: { week: string; contactos: number; entradas: number }[];
-  sellers: { id: number; name: string; avatar_color: string; contactos: number; reuniones: number; asignados: number; ganados: number; valor_ganado: number | null }[];
+  sellers: { id: number; name: string; avatar_color: string; contactos: number; reuniones: number; asignados: number; ganados: number; valor_ganado: Amounts | null }[];
   lost_reasons: { reason: string; n: number }[];
-  pipeline: { valor: number | null; abiertos: number };
+  pipeline: { valor: Amounts | null; abiertos: number };
 }
 interface Metrics {
   contactados: number;
   reuniones: number;
   ganados: number;
-  valor_ganado: number | null;
+  valor_ganado: Amounts | null;
 }
 
-export async function getDashboard(q: DashboardQuery, pais: Pais) {
+export async function getDashboard(q: DashboardQuery, pais: Scope) {
+  const here = inScope(sql, pais);
+  // En "Todos" el desglose es por país; en un país, por provincia o departamento
+  const place = pais === ALL ? sql`l.pais` : sql`l.provincia`;
   const fromD = new Date(q.from);
   const toD = new Date(q.to);
   const prevFromD = new Date(fromD.getTime() - (toD.getTime() - fromD.getTime()));
@@ -64,7 +70,7 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
   const userId = q.userId;
   const byAssigned = userId == null ? sql`` : sql`AND l.assigned_to = ${userId}`;
   const byUser = userId == null ? sql`` : sql`AND a.user_id = ${userId}`;
-  const inPais = sql`JOIN leads l ON l.id = a.lead_id AND l.pais = ${pais}`;
+  const inPais = sql`JOIN leads l ON l.id = a.lead_id AND ${here}`;
 
   const metrics = (f: string, t: string) => sql`
     json_build_object(
@@ -76,11 +82,11 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
           AND (a.type = 'reunion' OR s.name ILIKE '%reuni%')),
       'ganados', (SELECT count(DISTINCT a.lead_id)::int FROM activities a
         JOIN pipeline_stages s ON s.id = (a.meta->>'to')::int AND s.kind = 'won'
-        JOIN leads l ON l.id = a.lead_id AND l.pais = ${pais}
+        JOIN leads l ON l.id = a.lead_id AND ${here}
         WHERE a.type = 'cambio_estado' AND a.created_at >= ${f}::timestamptz AND a.created_at < ${t}::timestamptz ${byAssigned}),
-      'valor_ganado', (SELECT sum(l.deal_value) FROM leads l
-        WHERE l.pais = ${pais} AND l.id IN (SELECT a.lead_id FROM activities a JOIN pipeline_stages s ON s.id = (a.meta->>'to')::int AND s.kind = 'won'
-                       WHERE a.type = 'cambio_estado' AND a.created_at >= ${f}::timestamptz AND a.created_at < ${t}::timestamptz) ${byAssigned})
+      'valor_ganado', (SELECT json_object_agg(x.pais, x.n) FROM (SELECT l.pais, sum(l.deal_value)::float AS n FROM leads l
+        WHERE ${here} AND l.id IN (SELECT a.lead_id FROM activities a JOIN pipeline_stages s ON s.id = (a.meta->>'to')::int AND s.kind = 'won'
+                       WHERE a.type = 'cambio_estado' AND a.created_at >= ${f}::timestamptz AND a.created_at < ${t}::timestamptz) ${byAssigned} GROUP BY 1) x)
     )`;
 
   // Embudo de la cohorte que entró al pipeline en el periodo
@@ -89,7 +95,7 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
       SELECT lead_id, min(created_at) AS entered FROM activities WHERE type = 'cambio_estado' GROUP BY lead_id
     ), cohort AS (
       SELECT l.id, l.stage_id FROM leads l JOIN entries e ON e.lead_id = l.id
-      WHERE l.pais = ${pais} AND e.entered >= ${from}::timestamptz AND e.entered < ${to}::timestamptz ${byAssigned}
+      WHERE ${here} AND e.entered >= ${from}::timestamptz AND e.entered < ${to}::timestamptz ${byAssigned}
     ), hist AS (
       SELECT a.lead_id, (a.meta->>'to')::int AS stage_id FROM activities a JOIN cohort c ON c.id = a.lead_id
       WHERE a.type = 'cambio_estado' AND a.meta->>'to' IS NOT NULL
@@ -111,7 +117,7 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
     ), e AS (
       SELECT date_trunc('week', x.entered) AS week, count(*)::int AS n FROM (
         SELECT a.lead_id, min(a.created_at) AS entered FROM activities a WHERE a.type = 'cambio_estado' GROUP BY a.lead_id
-      ) x JOIN leads l ON l.id = x.lead_id AND l.pais = ${pais}
+      ) x JOIN leads l ON l.id = x.lead_id AND ${here}
       WHERE x.entered >= ${from}::timestamptz AND x.entered < ${to}::timestamptz ${byAssigned}
       GROUP BY 1
     )
@@ -123,12 +129,12 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
     SELECT u.id, u.name, u.avatar_color,
       (SELECT count(*)::int FROM activities a ${inPais} WHERE a.user_id = u.id AND a.type::text = ANY(${CONTACT_TYPES}) AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz) AS contactos,
       (SELECT count(*)::int FROM activities a ${inPais} WHERE a.user_id = u.id AND a.type = 'reunion' AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz) AS reuniones,
-      (SELECT count(*)::int FROM leads l JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'open' WHERE l.assigned_to = u.id AND l.pais = ${pais}) AS asignados,
+      (SELECT count(*)::int FROM leads l JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'open' WHERE l.assigned_to = u.id AND ${here}) AS asignados,
       (SELECT count(DISTINCT a.lead_id)::int FROM activities a JOIN pipeline_stages s ON s.id = (a.meta->>'to')::int AND s.kind = 'won'
-         JOIN leads l ON l.id = a.lead_id AND l.pais = ${pais}
+         JOIN leads l ON l.id = a.lead_id AND ${here}
          WHERE a.type = 'cambio_estado' AND l.assigned_to = u.id AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz) AS ganados,
-      (SELECT sum(l.deal_value) FROM leads l JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'won'
-         WHERE l.assigned_to = u.id AND l.pais = ${pais} AND l.stage_changed_at >= ${from}::timestamptz AND l.stage_changed_at < ${to}::timestamptz) AS valor_ganado
+      (SELECT json_object_agg(x.pais, x.n) FROM (SELECT l.pais, sum(l.deal_value)::float AS n FROM leads l JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'won'
+         WHERE l.assigned_to = u.id AND ${here} AND l.stage_changed_at >= ${from}::timestamptz AND l.stage_changed_at < ${to}::timestamptz GROUP BY 1) x) AS valor_ganado
     FROM users u WHERE u.active AND u.role <> 'lectura' ${userId == null ? sql`` : sql`AND u.id = ${userId}`}`;
 
   const lostQ = sql`
@@ -140,20 +146,25 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
 
   const [row] = await sql<Row[]>`
     SELECT
-      (SELECT data FROM lead_stats WHERE pais = ${pais}) AS stats,
+      (SELECT json_object_agg(l.pais, l.data) FROM lead_stats l WHERE ${here}) AS stats,
       ${metrics(from, to)} AS current,
       ${metrics(prevFrom, from)} AS previous,
-      ${jsonList(sql`SELECT provincia AS code, count(*)::int AS n FROM leads WHERE pais = ${pais} AND stage_id IS NOT NULL GROUP BY 1`, "code")} AS pipeline_by_prov,
+      ${jsonList(sql`SELECT ${place} AS code, count(*)::int AS n FROM leads l WHERE ${here} AND l.stage_id IS NOT NULL GROUP BY 1`, "code")} AS pipeline_by_prov,
+      ${jsonList(sql`
+        SELECT ${place} AS code, count(DISTINCT a.lead_id)::int AS n FROM activities a ${inPais}
+        WHERE a.type::text = ANY(${CONTACT_TYPES}) AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz ${byUser}
+        GROUP BY 1`, "code")} AS contacted_by_prov,
       ${jsonList(sql`SELECT id, name, color, position, kind FROM pipeline_stages`, "position, id")} AS stages,
       ${jsonList(funnelQ, "lead_id")} AS funnel_rows,
       ${jsonList(weeklyQ, "week")} AS weekly,
       ${jsonList(sellersQ, "contactos DESC, name")} AS sellers,
       ${jsonList(lostQ, "n DESC, reason")} AS lost_reasons,
-      (SELECT json_build_object('valor', sum(l.deal_value), 'abiertos', count(*)::int)
+      (SELECT json_build_object('valor', json_object_agg(x.pais, x.valor), 'abiertos', coalesce(sum(x.n), 0)::int) FROM (
+         SELECT l.pais, coalesce(sum(l.deal_value), 0)::float AS valor, count(*)::int AS n
          FROM leads l JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'open'
-         WHERE l.pais = ${pais} ${byAssigned}) AS pipeline`;
+         WHERE ${here} ${byAssigned} GROUP BY 1) x) AS pipeline`;
   const r = row!;
-  const stats = await freshStats(sql, pais, r.stats);
+  const stats = await scopeStats(sql, pais, r.stats);
   const { current, previous, stages, funnel_rows: funnelRows } = r;
 
   // Embudo: etapas abiertas en orden + "Ganado" (todas las etapas de tipo ganada juntas)
@@ -166,6 +177,7 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
   const responded = openStages[1] ? funnel[1]!.count : 0;
 
   const inPipeline = new Map(r.pipeline_by_prov.map((p) => [p.code, p.n]));
+  const contacted = new Map(r.contacted_by_prov.map((p) => [p.code, p.n]));
   const toKeyN = (xs: { value: string; count: number }[]) => xs.map((x) => ({ key: x.value, n: x.count }));
 
   return {
@@ -182,24 +194,25 @@ export async function getDashboard(q: DashboardQuery, pais: Pais) {
       reunionesPrev: previous.reuniones,
       ganados: current.ganados,
       ganadosPrev: previous.ganados,
-      valorGanado: Number(current.valor_ganado ?? 0),
-      valorPipeline: Number(r.pipeline.valor ?? 0),
+      valorGanado: current.valor_ganado ?? {},
+      valorPipeline: r.pipeline.valor ?? {},
       abiertos: r.pipeline.abiertos,
     },
     funnel,
     weekly: r.weekly.map((w) => ({ week: new Date(w.week).toISOString(), contactos: w.contactos, entradas: w.entradas })),
-    provinces: stats.provincia.map((p) => ({
+    provinces: (pais === ALL ? (stats.pais ?? []) : stats.provincia).map((p) => ({
       code: p.value,
       name: p.label,
       total: p.count,
       fallo: p.fallo,
       contactables: p.contactables,
+      contactados: contacted.get(p.value) ?? 0,
       en_pipeline: inPipeline.get(p.value) ?? 0,
     })),
     types: toKeyN(stats.tipo_lead),
     macros: toKeyN(stats.macro_categoria),
     problems: toKeyN(stats.problemas),
-    sellers: r.sellers.map((s) => ({ ...s, valor_ganado: Number(s.valor_ganado ?? 0) })),
+    sellers: r.sellers.map((s) => ({ ...s, valor_ganado: s.valor_ganado ?? {} })),
     lostReasons: r.lost_reasons,
   };
 }

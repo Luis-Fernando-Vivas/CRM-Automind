@@ -2,6 +2,7 @@
  * Post-procesos en SQL tras cada importación. Todos son idempotentes.
  */
 import type postgres from "postgres";
+import { ALL, COUNTRY_META, isPais, type Scope } from "@/lib/country";
 import { buildScoreSql, DEFAULT_SCORE_WEIGHTS, scoreWeightsSchema, type ScoreWeights } from "@/lib/scoring";
 
 type Sql = postgres.Sql | postgres.TransactionSql;
@@ -183,6 +184,8 @@ export interface StatOption {
 }
 
 export interface LeadStats {
+  /** Solo en "Todos": un elemento por país. */
+  pais?: (StatOption & { fallo: number; contactables: number })[];
   /** Por provincia/departamento; fallo y contactables alimentan el mapa del dashboard. */
   provincia: (StatOption & { fallo: number; contactables: number })[];
   macro_categoria: StatOption[];
@@ -248,6 +251,46 @@ export async function computeLeadStats(sql: Sql, pais: string): Promise<LeadStat
  */
 export async function freshStats(sql: Sql, pais: string, stored: LeadStats | null): Promise<LeadStats> {
   return stored ?? computeLeadStats(sql, pais);
+}
+
+/** Une los agregados de varios países. Las regiones no se mezclan (sus códigos chocan): se resumen por país. */
+export function mergeStats(byPais: Record<string, LeadStats>): LeadStats {
+  const entries = Object.entries(byPais).filter(([, s]) => s.base.total > 0);
+  const merge = <T extends StatOption>(pick: (s: LeadStats) => T[]): T[] => {
+    const out = new Map<string, T>();
+    for (const [, s] of entries)
+      for (const o of pick(s)) {
+        const prev = out.get(o.value);
+        out.set(o.value, prev ? { ...prev, count: prev.count + o.count } : { ...o });
+      }
+    return [...out.values()].sort((a, b) => b.count - a.count);
+  };
+  const sum = (k: keyof LeadStats["base"]) => entries.reduce((n, [, s]) => n + s.base[k], 0);
+  return {
+    pais: entries
+      .map(([value, s]) => ({
+        value,
+        label: isPais(value) ? COUNTRY_META[value].name : value,
+        count: s.base.total,
+        fallo: s.base.fallo,
+        contactables: s.provincia.reduce((n, p) => n + p.contactables, 0),
+      }))
+      .sort((a, b) => b.count - a.count),
+    provincia: [],
+    macro_categoria: merge((s) => s.macro_categoria),
+    categoria_valor: merge((s) => s.categoria_valor),
+    tipo_lead: merge((s) => s.tipo_lead),
+    idioma_web: merge((s) => s.idioma_web),
+    problemas: merge((s) => s.problemas),
+    rastreadores: merge((s) => s.rastreadores),
+    ciudad: merge((s) => s.ciudad),
+    base: { total: sum("total"), con_email: sum("con_email"), con_telefono: sum("con_telefono"), fallo: sum("fallo") },
+  };
+}
+
+/** Agregados del ámbito a partir de las filas de lead_stats ({ CA: {…}, CO: {…} }). */
+export async function scopeStats(sql: Sql, scope: Scope, stored: Record<string, LeadStats> | null): Promise<LeadStats> {
+  return scope === ALL ? mergeStats(stored ?? {}) : freshStats(sql, scope, stored?.[scope] ?? null);
 }
 
 /** Recalcula los agregados de todos los países con leads o con agregados guardados (al final de cada importación). */

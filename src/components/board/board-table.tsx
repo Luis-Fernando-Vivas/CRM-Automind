@@ -7,6 +7,8 @@ import { OptionList } from "@/components/leads/option-list";
 import { Avatar, Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
 import { NONE } from "@/lib/leads/filters";
 import { cn, relativeTime } from "@/lib/utils";
+import { useCountry } from "@/components/app/country-context";
+import { hasAmount, type Pais, placeLabel, sumAmounts } from "@/lib/country";
 import { CHANNELS, useMoneyFormat, dueState, formatDue, PRIORITIES } from "./follow-up";
 import type { UserMini } from "./lead-card";
 import type { BoardLead, BoardStage } from "./use-board";
@@ -73,7 +75,8 @@ export function BoardTable({
   onStageChange: (lead: BoardLead, stageId: number) => void;
 }) {
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
-  const cad = useMoneyFormat();
+  const money = useMoneyFormat();
+  const { pais: scope } = useCountry();
   const usersById = new Map(users.map((u) => [u.id, u]));
   const toggle = (id: number) =>
     setCollapsed((s) => {
@@ -87,7 +90,7 @@ export function BoardTable({
       <div aria-label="Seguimiento en tabla" className="min-w-[1180px] space-y-6">
         {stages.map((stage) => {
           const rows = leads.filter((l) => l.stage_id === stage.id).sort((a, b) => (a.board_position ?? 0) - (b.board_position ?? 0));
-          const total = rows.reduce((s, l) => s + (l.deal_value ? Number(l.deal_value) : 0), 0);
+          const total = sumAmounts(rows);
           const overdue = rows.filter((l) => dueState(l.next_follow_up_at) === "overdue").length;
           const isCollapsed = collapsed.has(stage.id);
           return (
@@ -124,7 +127,7 @@ export function BoardTable({
                         <button onClick={() => onOpen(l.id)} className="flex min-w-0 flex-1 flex-col justify-center px-3 text-left transition-colors hover:bg-surface-2">
                           <span className="truncate text-fg">{l.nombre}</span>
                           <span className="truncate text-[12px] text-fg-subtle">
-                            {l.categoria_label} · {[l.ciudad, l.provincia].filter(Boolean).join(", ")}
+                            {l.categoria_label} · {placeLabel(l, scope)}
                           </span>
                         </button>
                         </div>
@@ -163,7 +166,7 @@ export function BoardTable({
                           value={l.priority ?? NONE}
                           onChange={(v) => onPatch(l.id, { priority: v === NONE ? null : (v as BoardLead["priority"]) })}
                         />
-                        <ValueCell value={l.deal_value} disabled={!canEdit} label={`Valor de ${l.nombre}`} onCommit={(v) => onPatch(l.id, { deal_value: v == null ? null : String(v) })} />
+                        <ValueCell pais={l.pais} value={l.deal_value} disabled={!canEdit} label={`Valor de ${l.nombre}`} onCommit={(v) => onPatch(l.id, { deal_value: v == null ? null : String(v) })} />
                         <PickerCell
                           label={`Canal de ${l.nombre}`}
                           disabled={!canEdit}
@@ -186,13 +189,13 @@ export function BoardTable({
                     </div>
                   )}
 
-                  <div role="row" className={cn("grid h-9 items-center border-t border-border bg-surface-2/60 text-[12px] text-fg-muted", COLS)}>
+                  <div role="row" className={cn("grid min-h-9 items-center py-1.5 border-t border-border bg-surface-2/60 text-[12px] text-fg-muted", COLS)}>
                     <div role="cell" className="px-3 font-mono">{rows.length} {rows.length === 1 ? "lead" : "leads"}</div>
                     <div role="cell" />
                     <div role="cell" />
                     <div role="cell" className={cn("px-3 font-mono", overdue > 0 && "text-danger")}>{overdue > 0 ? `${overdue} vencidos` : ""}</div>
                     <div role="cell" />
-                    <div role="cell" className="px-3 text-right font-mono tabular text-fg">{total > 0 ? cad.format(total) : "—"}</div>
+                    <div role="cell" className="px-3 text-right font-mono tabular text-fg">{hasAmount(total) ? money.total(total) : "—"}</div>
                     <div role="cell" />
                     <div role="cell" />
                     <div role="cell" />
@@ -213,9 +216,9 @@ function toDateInput(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function ValueCell({ value, disabled, label, onCommit }: { value: string | null; disabled: boolean; label: string; onCommit: (v: number | null) => void }) {
+function ValueCell({ pais, value, disabled, label, onCommit }: { pais: Pais; value: string | null; disabled: boolean; label: string; onCommit: (v: number | null) => void }) {
   const [editing, setEditing] = useState(false);
-  const cad = useMoneyFormat();
+  const money = useMoneyFormat();
   if (editing && !disabled) {
     return (
       <div role="cell" className="flex">
@@ -243,7 +246,7 @@ function ValueCell({ value, disabled, label, onCommit }: { value: string | null;
   return (
     <div role="cell" className="flex">
     <button aria-label={label} disabled={disabled} onClick={() => setEditing(true)} className="w-full px-3 text-right font-mono text-[13px] tabular text-fg transition-colors hover:bg-surface-2 disabled:pointer-events-none">
-      {value && Number(value) > 0 ? cad.format(Number(value)) : <span className="text-fg-subtle">—</span>}
+      {value && Number(value) > 0 ? money.one(Number(value), pais) : <span className="text-fg-subtle">—</span>}
     </button>
     </div>
   );

@@ -3,13 +3,14 @@
  * Todos los nombres de columna salen de una lista blanca; los valores siempre van como parámetros.
  */
 import type postgres from "postgres";
-import type { Pais } from "@/lib/country";
+import { ALL, type Scope } from "@/lib/country";
 import { type Condition, type FilterGroup, isConditionComplete, isGroup, type LeadFilter, NONE } from "@/lib/leads/filters";
 
 type Sql = postgres.Sql;
 type Frag = postgres.PendingQuery<postgres.Row[]> | postgres.Fragment;
 
 const COLUMN: Record<string, string> = {
+  pais: "l.pais",
   provincia: "l.provincia",
   ciudad: "l.ciudad",
   macro_categoria: "l.macro_categoria",
@@ -135,7 +136,7 @@ function boolCondition(sql: Sql, c: Condition): Frag | null {
 }
 
 const KIND: Record<string, (sql: Sql, c: Condition) => Frag | null> = {
-  provincia: enumCondition, ciudad: enumCondition, macro_categoria: enumCondition, categoria_valor: enumCondition,
+  pais: enumCondition, provincia: enumCondition, ciudad: enumCondition, macro_categoria: enumCondition, categoria_valor: enumCondition,
   tipo_lead: enumCondition, idioma_web: enumCondition, stage_id: enumCondition, assigned_to: enumCondition,
   ciudad_origen: enumCondition,
   has_email: boolCondition, has_phone: boolCondition, has_web: boolCondition, has_facebook: boolCondition,
@@ -171,9 +172,12 @@ export function normalizeSearch(q: string): string[] {
     .slice(0, 6);
 }
 
-/** WHERE completo para `leads l`: siempre acotado al país activo, más filtros y búsqueda. */
-export function buildWhere(sql: Sql, pais: Pais, filter: LeadFilter, q: string, extra: Frag[] = []): Frag {
-  const parts: Frag[] = [sql`l.pais = ${pais}`, ...extra];
+/** Condición de ámbito para `leads l`: un país o todos. */
+export const inScope = (sql: Sql, scope: Scope): Frag => (scope === ALL ? sql`TRUE` : sql`l.pais = ${scope}`);
+
+/** WHERE completo para `leads l`: ámbito activo (país o todos), más filtros y búsqueda. */
+export function buildWhere(sql: Sql, scope: Scope, filter: LeadFilter, q: string, extra: Frag[] = []): Frag {
+  const parts: Frag[] = [inScope(sql, scope), ...extra];
   const f = filter.conditions.map((c) => conditionToSql(sql, c)).filter((x): x is Frag => x != null);
   if (f.length) parts.push(join(sql, f, filter.conjunction === "or" ? "OR" : "AND"));
 

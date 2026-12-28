@@ -1,9 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { COUNTRY_META, type Pais } from "@/lib/country";
+import { type Pais, type Scope, scopeMeta } from "@/lib/country";
 import { HttpError } from "@/server/auth/guard";
 import type { SessionUser } from "@/server/auth/session";
 import { sql } from "@/server/db/client";
+import { inScope } from "@/server/leads/where";
 
 export interface BoardStage {
   id: number;
@@ -16,6 +17,7 @@ export interface BoardStage {
 export interface BoardLead {
   id: number;
   nombre: string;
+  pais: Pais;
   ciudad: string | null;
   provincia: string;
   categoria_label: string;
@@ -41,7 +43,7 @@ export const boardQuerySchema = z.object({
 });
 
 /** Leads en el pipeline (stage_id no nulo). Volumen acotado: solo lo que el equipo ha enviado al tablero. */
-export async function getBoard(input: z.infer<typeof boardQuerySchema>, user: SessionUser, pais: Pais) {
+export async function getBoard(input: z.infer<typeof boardQuerySchema>, user: SessionUser, pais: Scope) {
   const terms = input.q
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -56,11 +58,11 @@ export async function getBoard(input: z.infer<typeof boardQuerySchema>, user: Se
   const [stages, leads] = await Promise.all([
     sql<BoardStage[]>`SELECT id, name, color, position, kind FROM pipeline_stages ORDER BY position, id`,
     sql<BoardLead[]>`
-      SELECT l.id, l.nombre, l.ciudad, l.provincia, l.categoria_label, l.score, l.stage_id, l.board_position, l.assigned_to,
+      SELECT l.id, l.nombre, l.pais, l.ciudad, l.provincia, l.categoria_label, l.score, l.stage_id, l.board_position, l.assigned_to,
              l.last_contact_at, l.next_follow_up_at, l.priority, l.deal_value, l.contact_channel, l.lost_reason,
              l.do_not_contact, l.email, l.telefono_e164, l.stage_changed_at
       FROM leads l
-      WHERE l.stage_id IS NOT NULL AND l.pais = ${pais} ${assignedFilter} ${searchFilter}
+      WHERE l.stage_id IS NOT NULL AND ${inScope(sql, pais)} ${assignedFilter} ${searchFilter}
       ORDER BY l.board_position ASC NULLS LAST, l.stage_changed_at DESC NULLS LAST, l.id
       LIMIT 5000`,
   ]);
@@ -68,8 +70,8 @@ export async function getBoard(input: z.infer<typeof boardQuerySchema>, user: Se
 }
 
 /** Contadores para la barra lateral y la bandeja "Hoy" (en la zona horaria de referencia del país). */
-export async function getBoardSummary(user: SessionUser, pais: Pais) {
-  const tz = COUNTRY_META[pais].tz;
+export async function getBoardSummary(user: SessionUser, pais: Scope) {
+  const tz = scopeMeta(pais).tz;
   const [row] = await sql<{ overdue: number; today: number; mine_overdue: number; mine_today: number; total: number }[]>`
     WITH bounds AS (
       SELECT (date_trunc('day', now() AT TIME ZONE ${tz}) AT TIME ZONE ${tz}) AS start_today
@@ -83,7 +85,7 @@ export async function getBoardSummary(user: SessionUser, pais: Pais) {
     FROM leads l
     JOIN pipeline_stages s ON s.id = l.stage_id AND s.kind = 'open'
     CROSS JOIN bounds b
-    WHERE NOT l.do_not_contact AND l.pais = ${pais}`;
+    WHERE NOT l.do_not_contact AND ${inScope(sql, pais)}`;
   return row ?? { overdue: 0, today: 0, mine_overdue: 0, mine_today: 0, total: 0 };
 }
 

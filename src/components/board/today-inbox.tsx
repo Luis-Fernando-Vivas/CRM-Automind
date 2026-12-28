@@ -1,5 +1,7 @@
 "use client";
 
+import { useCountry } from "@/components/app/country-context";
+import { placeLabel } from "@/lib/country";
 import { CalendarCheck2, CalendarClock } from "lucide-react";
 import { EmptyState } from "@/components/app/empty-state";
 import { ScoreBadge, StagePill } from "@/components/leads/cells";
@@ -30,6 +32,7 @@ function Group({
   onReschedule: (id: number, iso: string) => void;
   tone?: "danger";
 }) {
+  const { pais: scope } = useCountry();
   if (!leads.length) return null;
   return (
     <section>
@@ -47,7 +50,7 @@ function Group({
               <button onClick={() => onOpen(l.id)} className="min-w-0 flex-1 text-left">
                 <span className="block truncate text-[14px] text-fg hover:underline">{l.nombre}</span>
                 <span className="block truncate text-[12px] text-fg-muted">
-                  {l.categoria_label} · {[l.ciudad, l.provincia].filter(Boolean).join(", ")}
+                  {l.categoria_label} · {placeLabel(l, scope)}
                   {l.telefono_e164 && ` · ${l.telefono_e164}`}
                 </span>
               </button>

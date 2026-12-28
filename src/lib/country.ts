@@ -240,13 +240,18 @@ const WORLD = {
 export type CatalogPais = "CA" | "CO";
 export type Pais = CatalogPais | keyof typeof OTHERS | keyof typeof WORLD;
 
+/** Ámbito "Todos": junta los países que tienen leads. "ZZ" es un código ISO reservado que ningún país usa. */
+export const ALL = "ZZ";
+/** Lo que se está viendo: un país o todos a la vez. */
+export type Scope = Pais | typeof ALL;
+
 export const PAIS_COOKIE = "am_pais";
 export const DEFAULT_PAIS: Pais = "CA";
 /** País que abre "Otros" la primera vez (es el que ya tiene leads importados). */
 export const DEFAULT_OTHER: Pais = "CO";
 
 export interface CountryMeta {
-  code: Pais;
+  code: Scope;
   name: string;
   /** "Provincia" / "Departamento" / "Estado" / "Región" */
   region: string;
@@ -329,6 +334,22 @@ export const COUNTRY_META = {
   },
 } as Record<Pais, CountryMeta>;
 
+const ALL_META: CountryMeta = {
+  code: ALL,
+  name: "Todos los países",
+  region: "País",
+  regionPlural: "Países",
+  tz: "America/Bogota",
+  currency: "USD",
+  currencyLocale: "es",
+  bounds: [[-170, -55], [179, 75]],
+  latRange: [-90, 90],
+  lonRange: [-180, 180],
+  privacyLaw: "Normativa de cada país",
+  contactLaw: "normativa de cada país",
+};
+export const scopeMeta = (s: Scope): CountryMeta => (s === ALL ? ALL_META : COUNTRY_META[s]);
+
 /** Todos los países: Canadá primero y el resto por orden alfabético. */
 export const OTHER_COUNTRIES = (Object.keys(COUNTRY_META) as Pais[])
   .filter((c) => c !== "CA")
@@ -344,11 +365,40 @@ export function parsePais(v: unknown): Pais {
   return isPais(s) ? s : DEFAULT_PAIS;
 }
 
-export const hasRegionCatalog = (p: Pais): p is CatalogPais => p === "CA" || p === "CO";
+export const parseScope = (v: unknown): Scope => (v === ALL ? ALL : parsePais(v));
 
-export const countryMeta = (p: Pais) => COUNTRY_META[p];
+export const hasRegionCatalog = (p: Scope): p is CatalogPais => p === "CA" || p === "CO";
 
-export function formatMoney(n: number, p: Pais): string {
+/** Con `code`, muestra "12.000 CAD" en vez de "$12,000": necesario cuando conviven varias monedas con "$". */
+export function formatMoney(n: number, p: Pais, code = false): string {
   const m = COUNTRY_META[p];
-  return new Intl.NumberFormat(m.currencyLocale, { style: "currency", currency: m.currency, maximumFractionDigits: 0 }).format(Math.round(n));
+  return new Intl.NumberFormat(code ? "es" : m.currencyLocale, { style: "currency", currency: m.currency, currencyDisplay: code ? "code" : "symbol", maximumFractionDigits: 0 }).format(Math.round(n));
+}
+
+/** Importes por país de los leads. Nunca se suman entre monedas distintas. */
+export type Amounts = Partial<Record<Pais, number>>;
+
+export function formatAmounts(amounts: Amounts, scope: Scope): string {
+  if (scope !== ALL) return formatMoney(amounts[scope] ?? 0, scope);
+  const byCurrency = new Map<string, { pais: Pais; n: number }>();
+  for (const [pais, n] of Object.entries(amounts) as [Pais, number][]) {
+    if (!n) continue;
+    const cur = COUNTRY_META[pais].currency;
+    const prev = byCurrency.get(cur);
+    byCurrency.set(cur, { pais: prev?.pais ?? pais, n: (prev?.n ?? 0) + n });
+  }
+  return [...byCurrency.values()].map((x) => formatMoney(x.n, x.pais, true)).join(" + ") || "0";
+}
+
+export function sumAmounts(leads: { pais: Pais; deal_value: string | number | null }[]): Amounts {
+  const out: Amounts = {};
+  for (const l of leads) if (l.deal_value) out[l.pais] = (out[l.pais] ?? 0) + Number(l.deal_value);
+  return out;
+}
+
+export const hasAmount = (a: Amounts) => Object.values(a).some((n) => n > 0);
+
+/** "Medellín, ANT"; en "Todos" añade el país. */
+export function placeLabel(l: { ciudad: string | null; provincia: string; pais: Pais }, scope: Scope): string {
+  return [l.ciudad, l.provincia === "NA" && scope === ALL ? null : l.provincia, scope === ALL ? COUNTRY_META[l.pais].name : null].filter(Boolean).join(", ");
 }

@@ -14,6 +14,7 @@ import { Input, Skeleton } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { BoardTable } from "./board-table";
 import { FollowUpCalendar } from "./calendar";
+import { hasAmount, sumAmounts } from "@/lib/country";
 import { dueState, useMoneyFormat } from "./follow-up";
 import { Kanban, type DropResult } from "./kanban";
 import { StageEditor } from "./stage-editor";
@@ -36,7 +37,7 @@ const ASSIGNED: { id: BoardFilters["assigned"]; label: string }[] = [
 
 export function SeguimientoView() {
   const canEdit = useCanEdit();
-  const cad = useMoneyFormat();
+  const money = useMoneyFormat();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -76,7 +77,7 @@ export function SeguimientoView() {
     for (const l of leads) m.set(l.stage_id, (m.get(l.stage_id) ?? 0) + 1);
     return m;
   }, [leads]);
-  const openValue = leads.filter((l) => stageById.get(l.stage_id)?.kind === "open").reduce((s, l) => s + (l.deal_value ? Number(l.deal_value) : 0), 0);
+  const openValue = sumAmounts(leads.filter((l) => stageById.get(l.stage_id)?.kind === "open"));
   const overdueVisible = leads.filter((l) => stageById.get(l.stage_id)?.kind === "open" && dueState(l.next_follow_up_at) === "overdue").length;
 
   const drop = (r: DropResult) => {
@@ -114,7 +115,7 @@ export function SeguimientoView() {
           <h1 className="text-[16px] font-medium">Seguimiento</h1>
           <div className="flex items-center gap-3 font-mono text-[12px] text-fg-muted">
             <span>{leads.length} en pipeline</span>
-            {openValue > 0 && <span className="text-fg">{cad.format(openValue)} abiertos</span>}
+            {hasAmount(openValue) && <span className="text-fg">{money.total(openValue)} abiertos</span>}
             {overdueVisible > 0 && <span className="text-danger">{overdueVisible} vencidos</span>}
           </div>
           <div className="ml-auto flex items-center gap-2">

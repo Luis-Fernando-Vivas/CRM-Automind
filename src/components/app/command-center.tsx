@@ -26,7 +26,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ScoreBadge } from "@/components/leads/cells";
 import { useDebounced } from "@/components/leads/use-leads";
 import { Kbd } from "@/components/ui/primitives";
-import { COUNTRIES, COUNTRY_META, type Pais } from "@/lib/country";
+import { ALL, COUNTRIES, type Pais, placeLabel, type Scope, scopeMeta } from "@/lib/country";
 import type { LeadFilter } from "@/lib/leads/filters";
 import { api } from "@/lib/utils";
 import type { LeadListRow } from "@/server/leads/queries";
@@ -234,7 +234,7 @@ export function CommandCenter() {
                       >
                         {l.nombre}
                         <span className="ml-2 text-[12px] text-fg-subtle">
-                          {l.categoria_label} · {[l.ciudad, l.provincia].filter(Boolean).join(", ")}
+                          {l.categoria_label} · {placeLabel(l, pais)}
                         </span>
                       </Item>
                     ))}
@@ -266,10 +266,9 @@ export function CommandCenter() {
                 </Group>
 
                 <Group heading="Acciones">
-                  {/* Países con leads; el resto solo aparece al buscar */}
-                  {COUNTRIES.filter((c) => c !== pais && (search.trim() || c === "CA" || usedCountries?.some((u) => u.pais === c))).map((c) => (
-                    <Item key={c} value={`pais cambiar a ${COUNTRY_META[c].name}`} icon={<Globe2 />} onSelect={() => run(() => setPais(c))}>
-                      Cambiar a {COUNTRY_META[c].name}
+                  {([ALL, ...COUNTRIES.filter((c) => c === "CA" || usedCountries?.some((u) => u.pais === c))] as Scope[]).filter((c) => c !== pais).map((c) => (
+                    <Item key={c} value={`pais cambiar a ver ${scopeMeta(c).name}`} icon={<Globe2 />} onSelect={() => run(() => setPais(c))}>
+                      {c === ALL ? "Ver todos los países" : `Cambiar a ${scopeMeta(c).name}`}
                       <span className="ml-2 text-[12px] text-fg-subtle">ahora: {meta.name}</span>
                     </Item>
                   ))}

@@ -5,7 +5,8 @@ import { selectionSchema } from "@/lib/leads/filters";
 import { problemLabel } from "@/lib/parsers/problems";
 import { handler, requireUser } from "@/server/auth/guard";
 import { sql } from "@/server/db/client";
-import { getPais } from "@/server/country";
+import { ALL } from "@/lib/country";
+import { getScope } from "@/server/country";
 import { buildWhere } from "@/server/leads/where";
 
 export const runtime = "nodejs";
@@ -62,7 +63,7 @@ const csvCell = (v: unknown) => {
 export const POST = handler(async (req: Request) => {
   await requireUser();
   const { selection, format } = schema.parse(await req.json());
-  const pais = await getPais();
+  const pais = await getScope();
 
   const safeWhere =
     selection.mode === "ids"
@@ -78,7 +79,7 @@ export const POST = handler(async (req: Request) => {
     ${safeWhere}
     ORDER BY l.score DESC, l.id`;
 
-  const stamp = `${pais.toLowerCase()}-${new Date().toISOString().slice(0, 10)}`;
+  const stamp = `${(pais === ALL ? "todos" : pais.toLowerCase())}-${new Date().toISOString().slice(0, 10)}`;
   const pass = new PassThrough();
 
   if (format === "csv") {
