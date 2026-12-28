@@ -1,13 +1,14 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, Fragment, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { OptionList } from "@/components/leads/option-list";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
 import { COUNTRIES, COUNTRY_META, type CountryMeta, DEFAULT_OTHER, isPais, OTHER_COUNTRIES, PAIS_COOKIE, type Pais } from "@/lib/country";
-import { cn } from "@/lib/utils";
+import { api, cn } from "@/lib/utils";
+import type { UsedCountry } from "@/server/leads/queries";
 
 interface CountryState {
   pais: Pais;
@@ -56,6 +57,11 @@ export function useCountry(): CountryState {
   return c;
 }
 
+/** Países que ya tienen leads. Se invalida ("countries") al crear, editar o importar. */
+export function useUsedCountries() {
+  return useQuery({ queryKey: ["countries"], queryFn: () => api<UsedCountry[]>("/api/countries"), staleTime: 60_000 });
+}
+
 const LAST_OTHER_KEY = "am:otro-pais";
 
 /** Último país elegido dentro de "Otros" en este navegador. */
@@ -65,6 +71,40 @@ function lastOther(): Pais {
     if (isPais(v) && v !== "CA") return v;
   } catch {}
   return DEFAULT_OTHER;
+}
+
+/** Lista de países con leads; el botón del pie la amplía a todos para poder empezar uno nuevo. */
+function CountryList({ countries, onChoose }: { countries: Pais[]; onChoose: (p: Pais) => void }) {
+  const { pais } = useCountry();
+  const { data: used, isLoading, isError } = useUsedCountries();
+  const [all, setAll] = useState(false);
+  const counts = new Map(used?.map((u) => [u.pais, u.count]));
+  // Si no se pudo cargar la lista, es mejor ofrecer todos que ninguno
+  const showAll = all || isError;
+  const visible = showAll ? countries : countries.filter((c) => c === pais || counts.has(c));
+  return (
+    <OptionList
+      multi={false}
+      placeholder={showAll ? "Buscar en todos los países…" : "Buscar país…"}
+      emptyText={isLoading ? "Cargando…" : showAll ? "Sin resultados" : "Ningún país con leads coincide"}
+      options={visible.map((c) => ({ value: c, label: COUNTRY_META[c].name, hint: c, count: counts.get(c) ?? undefined }))}
+      selected={[pais]}
+      onChange={(v) => isPais(v[0]) && onChoose(v[0])}
+      footer={
+        !isError && (
+          <button
+            type="button"
+            onClick={() => setAll((a) => !a)}
+            // El Intro de este botón no debe elegir el país resaltado en la lista
+            onKeyDown={(e) => e.stopPropagation()}
+            className="flex h-8 w-full items-center rounded-md px-2 text-left text-[13px] text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+          >
+            {all ? "Ver solo los países agregados" : "Ver todos los países"}
+          </button>
+        )
+      }
+    />
+  );
 }
 
 /** Selector de la barra lateral: Canadá u Otros y, dentro de Otros, el país. */
@@ -84,13 +124,7 @@ export function CountrySwitcher({ collapsed }: { collapsed?: boolean }) {
   };
   const picker = (countries: Pais[]) => (
     <PopoverContent className="p-0">
-      <OptionList
-        multi={false}
-        placeholder="Buscar país…"
-        options={countries.map((c) => ({ value: c, label: COUNTRY_META[c].name, hint: c }))}
-        selected={[pais]}
-        onChange={(v) => isPais(v[0]) && choose(v[0])}
-      />
+      <CountryList countries={countries} onChoose={choose} />
     </PopoverContent>
   );
 

@@ -13,6 +13,8 @@ describe("Otros: países", () => {
     expect(OTHER_COUNTRIES).not.toContain("CA");
     expect(parsePais("mx")).toBe("MX");
     expect(parsePais("toString")).toBe("CA");
+    expect(COUNTRIES.length).toBeGreaterThan(200);
+    expect(new Set(COUNTRIES.map((c) => COUNTRY_META[c].name)).size).toBe(COUNTRIES.length);
   });
   it("todos tienen moneda y zona horaria válidas", () => {
     for (const c of COUNTRIES) {

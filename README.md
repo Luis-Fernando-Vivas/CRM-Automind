@@ -121,7 +121,7 @@ Leads enviados al pipeline desde el explorador (`Enviar al tablero`). Cuatro vis
 
 - **Paleta de comandos** (Ctrl/⌘ K, o «Buscar» en la barra lateral): busca leads en el servidor mientras escribes y salta a vistas, filtros rápidos (calientes con teléfono, rastreadores sin aviso, Quebec y Ley 25, duplicados) y acciones (tema, atajos, cerrar sesión).
 - **Atajos de teclado:** `?` abre la ayuda, `G` + letra navega (D, L, S, H, M, I, A) y `T` cambia el tema. Los de cada módulo están documentados en esa misma ayuda.
-- **Secciones Canadá / Otros:** en Otros se elige el país (Colombia y `src/lib/country.ts`). Canadá y Colombia tienen catálogo de regiones, mapa del dashboard y textos legales propios; en el resto la región es texto libre.
+- **Secciones Canadá / Otros:** en Otros se elige el país (catálogo en `src/lib/country.ts`); el selector lista solo los que tienen leads, con un botón para ver todos. Canadá y Colombia tienen catálogo de regiones, mapa del dashboard y textos legales propios; en el resto la región es texto libre.
 - **Editar datos:** botón en la ficha del lead (admin y vendedor). Los campos editados se anotan en `leads.manual_fields` y una reimportación no los sobrescribe.
 - **Enlaces profundos al explorador:** `/leads?f=<filtro JSON>`, `?q=<búsqueda>`, `?provincia=ON`, `?vista=mapa` y `?lead=<id>`.
 - **Importar desde la interfaz** (Admin, `/importar`):

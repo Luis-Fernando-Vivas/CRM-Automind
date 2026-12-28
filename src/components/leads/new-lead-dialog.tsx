@@ -59,6 +59,7 @@ export function NewLeadDialog({ open, onOpenChange, onCreated }: { open: boolean
       }
       qc.invalidateQueries({ queryKey: ["leads"] });
       qc.invalidateQueries({ queryKey: ["facets"] });
+      qc.invalidateQueries({ queryKey: ["countries"] });
       qc.invalidateQueries({ queryKey: ["board"] });
       const notes = [...(f.pais !== pais ? [`Está en ${COUNTRY_META[f.pais].name}`] : []), ...res.warnings];
       toast.success(`Lead «${f.nombre.trim()}» creado`, { description: notes.length ? notes.join(" · ") : undefined });

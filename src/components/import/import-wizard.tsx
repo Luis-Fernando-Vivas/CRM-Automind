@@ -1,9 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, Loader2, UploadCloud, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/primitives";
@@ -61,6 +61,7 @@ const NONE = "";
 export function ImportWizard() {
   const router = useRouter();
   const { pais } = useCountry();
+  const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -77,6 +78,10 @@ export function ImportWizard() {
     refetchInterval: (q) => (q.state.data && q.state.data.status !== "running" ? false : 700),
   });
   const finished = run.data && run.data.status !== "running";
+  // La importación puede traer países nuevos al selector
+  useEffect(() => {
+    if (finished) qc.invalidateQueries({ queryKey: ["countries"] });
+  }, [finished, qc]);
 
   const upload = async (file: File) => {
     setUploading(true);

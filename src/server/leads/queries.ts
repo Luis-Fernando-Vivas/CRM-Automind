@@ -199,3 +199,25 @@ export async function getLeadDetail(id: number) {
   const { _tags: tags, _activities: activities, _duplicates: duplicates, ...lead } = row;
   return { lead, tags, activities, duplicates };
 }
+
+export interface UsedCountry {
+  pais: Pais;
+  /** Total precalculado; null si aún no se ha calculado para el país. */
+  count: number | null;
+}
+
+/**
+ * Países con al menos un lead. Salta de un país al siguiente por el índice (pais, …) en vez de
+ * recorrer la tabla, así que un país nuevo aparece en cuanto se crea su primer lead.
+ */
+export async function getUsedCountries(): Promise<UsedCountry[]> {
+  return sql<UsedCountry[]>`
+    WITH RECURSIVE used AS (
+      SELECT min(pais::text) AS pais FROM (SELECT pais FROM leads ORDER BY pais LIMIT 1) f
+      UNION ALL
+      SELECT (SELECT l.pais::text FROM leads l WHERE l.pais > u.pais::char(2) ORDER BY l.pais LIMIT 1) FROM used u WHERE u.pais IS NOT NULL
+    )
+    SELECT u.pais, nullif((s.data->'base'->>'total')::int, 0) AS count
+    FROM used u LEFT JOIN lead_stats s ON s.pais = u.pais::char(2)
+    WHERE u.pais IS NOT NULL`;
+}

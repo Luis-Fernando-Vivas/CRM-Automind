@@ -75,7 +75,7 @@ export function EditLeadDialog({ lead, onClose }: { lead: EditableLead; onClose:
   const save = useMutation({
     mutationFn: () => api<Omit<UpdateLeadResult, "stalePaises">>(`/api/leads/${lead.id}`, { method: "PUT", json: diff }),
     onSuccess: (res) => {
-      for (const key of ["lead", "leads", "facets", "board", "board-summary", "dashboard", "palette-leads"]) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["lead", "leads", "facets", "countries", "board", "board-summary", "dashboard", "palette-leads"]) qc.invalidateQueries({ queryKey: [key] });
       const notes = [...(res.pais !== lead.pais ? [`Ahora está en ${COUNTRY_META[res.pais].name}`] : []), ...res.warnings];
       toast.success("Datos guardados", { description: notes.length ? notes.join(" · ") : undefined });
       onClose();
